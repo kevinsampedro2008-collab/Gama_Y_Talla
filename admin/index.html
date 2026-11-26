@@ -21,6 +21,8 @@
   <script src="config.js" defer></script>
   <script src="admin.js" defer></script>
   <script src="fotos.js" defer></script>
+  <!-- Etapa 24: duración de la publicación (tablero, editor e importador). -->
+  <script src="plazo.js" defer></script>
   <!-- Etapa 20: selector de categorías común (editor, importador y perfiles). -->
   <script src="categorias.js" defer></script>
   <script src="editor.js" defer></script>
@@ -33,6 +35,10 @@
   <!-- Etapa 23: reconocer el inventario, recordar relaciones y comparar entregas. -->
   <script src="inventario.js" defer></script>
   <script src="novedades.js" defer></script>
+  <!-- Etapa 24: exportación de WhatsApp (ZIP, carpeta o TXT con sus archivos). -->
+  <script src="leer-zip.js" defer></script>
+  <script src="exportacion-chat.js" defer></script>
+  <script src="importar-chat.js" defer></script>
   <script src="importador.js" defer></script>
 </head>
 <body>
@@ -283,6 +289,8 @@
         </header>
         <div class="editor-cuerpo" id="importador-cuerpo"></div>
         <footer class="editor-pie">
+          <!-- Etapa 24: barra de la revisión del chat (fija en el pie: no tapa el contenido ni se desplaza con él). -->
+          <div class="importador-chat-barra-hueco" id="importador-chat-barra-hueco" hidden></div>
           <div class="editor-mensajes">
             <div class="editor-resultado" id="importador-resultado" role="status" aria-live="polite"></div>
           </div>

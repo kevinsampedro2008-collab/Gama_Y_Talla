@@ -218,7 +218,7 @@
         identidades: c.fotos.filter((x) => x.estado !== "error" && I().identidadValida(x.identidad)).map((x) => x.identidad),
         leido: { marca: f.marca, modelo: f.modelo, publico: f.publico, color: c.color },
         tallas: leidas.error ? [] : leidas.tallas, porRegla: Boolean(c.todas),
-        costes: varios ? c.precios.map((n) => ({ importe: n, condicion: "", general: false })) : Number.isFinite(proveedor) && proveedor > 0 ? [{ importe: proveedor, condicion: "", general: true }] : [],
+        costes: varios ? c.precios.map((n) => ({ importe: n, condicion: c.chat?.costes.find((x) => x.importe === n)?.condicion || "", general: Boolean(c.chat?.costes.find((x) => x.importe === n)?.general) })) : Number.isFinite(proveedor) && proveedor > 0 ? [{ importe: proveedor, condicion: "", general: true }] : [],
         ventaSugerida: null, documento: "Publicación de WhatsApp", entrega: `wa:${c.id}`, lugar: "publicacion", lugarTexto: nombre,
         fecha, fechas: [{ id: fecha ? `wa:${fecha}` : "wa", nombre: "publicaciones de WhatsApp", fecha }],
         texto: c.texto.trim().split("\n").map((x) => x.trim()).filter(Boolean).slice(0, 3).join(" · "), anadida: null
@@ -448,8 +448,22 @@
     }
     const avisoFecha = (x) => `Confirma primero la fecha de ${x.fechas.pendientes.map((d) => `«${d.nombre}»`).join(" y ")}.`;
     const fotosDe = (e) => (e.clase === "wa" ? e.c.fotos.filter((x) => x.estado === "lista" || x.estado === "subida") : e.r.t.foto?.ref ? [e.r.t.foto] : []);
-    /* Cambios elegidos de una entrada: [{ tipo, … , texto }] y sus errores. Lo no elegido no cuenta. */
+    /* Etapa 24: una publicación del chat con fotos por añadir (o aún preparándose) no se aplica a una zapatilla
+       existente: la ficha pasaría a «guardada» y ya no se podrían completar. Es la misma regla que al crear. */
+    function pendienteDelChat(e) {
+      const k = e.clase === "wa" ? e.c.chat : null;
+      if (!k) return "";
+      if (k.faltan?.length) return `Faltan por añadir ${k.faltan.length === 1 ? "1 fotografía del chat" : `${k.faltan.length} fotografías del chat`} a ${e.c.color.trim() || "esta publicación"}: complétalas en «Importar chat exportado» o pulsa «Seguir sin esas fotos» en su ficha. No se actualiza nada hasta entonces.`;
+      if (e.c.fotos.some((f) => f.chat && f.estado === "procesando")) return "Espera a que terminen de prepararse las fotografías del chat de esta publicación.";
+      return "";
+    }
     function cambiosDe(x) {
+      const r = cambiosElegidos(x);
+      const motivo = r.cambios.length ? pendienteDelChat(x.e) : "";
+      return motivo ? { cambios: [], errores: [...r.errores, motivo] } : r;
+    }
+    /* Cambios elegidos de una entrada: [{ tipo, … , texto }] y sus errores. Lo no elegido no cuenta. */
+    function cambiosElegidos(x) {
       const { e, r, dif } = x;
       const cambios = [];
       const errores = [];
@@ -1655,7 +1669,7 @@
         delete dec.nuevo;
         // Una publicación de WhatsApp aplicada a una zapatilla existente deja de ser una ficha por crear.
         const f = lote().fichas.find((y) => y.colores.length === 1 && y.colores[0].clave === x.id);
-        if (f) { f.estado = "guardada"; f.seleccionada = false; f.aplicadaA = { producto: op.producto, texto: `${op.nombre}: ${x.texto}` }; f.codigo = op.codigo; f.mensaje = ""; }
+        if (f) { f.estado = "guardada"; f.seleccionada = false; f.aplicadaA = { producto: op.producto, texto: `${op.nombre}: ${x.texto}` }; f.codigo = op.codigo; f.mensaje = ""; ctx.alResultado(f, pendiente?.operacion || "", x.variante || ""); }
       }
       op.fotos = [];
       op.mensaje = `Actualizada${nota ? ` (${nota})` : ""}: ${op.entradas.map((x) => x.texto).join("; ")}.`;
@@ -1995,6 +2009,15 @@
         return { tipo: "archivo", exacta, gris };
       } catch { return null; }
     }
+    /* Etapa 24: ¿esta foto (SHA-256 del archivo) es de una relación confirmada y única del proveedor? Solo informa en la
+       revisión del chat ("" = no se sabe): lo que se hace con ella se decide al comparar. */
+    function reconocerFoto(exacta) {
+      if (!proveedorActual() || catalogo() === SIN_CATALOGO) return "";
+      const rec = I().reconocer({ identidades: [{ tipo: "archivo", exacta, gris: "" }], leido: { marca: "", modelo: "", publico: "", color: "" }, proveedor: proveedorActual(), asociaciones: memoria.asociaciones, catalogo: catalogo(), claveModelo, distancia: ctx.pdf().distancia, umbral: ctx.pdf().UMBRAL_IGUAL });
+      if (rec.estado !== "reconocida") return "";
+      const d = I().buscarDestino(catalogo(), rec.elegida.producto, rec.elegida.variante);
+      return `En tu inventario: ${nombreDestino(d.producto, d.variante)} (relación que confirmaste). Se compara en «Novedades y diferencias» al añadirla.`;
+    }
     // Se añadió una foto a una publicación: si la memoria la reconoce (o duda), se abre la comparación.
     function alCambiarFotos(f, c) {
       if (!lote() || !esWa(f, c)) return;
@@ -2010,7 +2033,7 @@
     }
 
     return Object.freeze({
-      cargarMemoria, recuperarAlmacen, abierto, abrirSeccion, pintar, repintar, repintarLuego, repintarFichas, proveedorActual, catalogo, resolverFila, fichaResuelta, erroresFicha, porAplicar, asegurar, nombreDestino, pintarRecordarColor, trasCrear, identidadDe, alCambiarFotos,
+      cargarMemoria, recuperarAlmacen, reconocerFoto, abierto, abrirSeccion, pintar, repintar, repintarLuego, repintarFichas, proveedorActual, catalogo, resolverFila, fichaResuelta, erroresFicha, porAplicar, asegurar, nombreDestino, pintarRecordarColor, trasCrear, identidadDe, alCambiarFotos,
       alClic, alEscribir, alIntro, alAlternar, normalizar, restaurarFotos, adaptar, fotosPendientes, pendientes, limpiarSubidas, pdfBloqueado, olvidarEntradasPdf,
       decidir: (id, modo) => { const e = entradaPorId(id); Object.assign(decision(id), { modo, producto: "", variante: "", confirmada: false, sel: null, contexto: e ? contextoDe(e, null, null) : null }); },
       decidida: (id) => MODOS.includes(lote()?.inventario?.entradas?.[id]?.modo)

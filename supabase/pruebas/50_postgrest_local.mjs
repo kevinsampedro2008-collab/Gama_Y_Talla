@@ -32,7 +32,8 @@ const CENTINELA = `NOTA-INTERNA-CENTINELA-${sufijo}`;
 const MIGRADO = `MIGRADO-CENTINELA-${sufijo}`;
 const INTERNAS = ['publicado_en', 'registrado_en', 'confirmado_en', 'vigencia_horas', 'origen', 'nota', 'estado_migrado', 'creado_en', 'actualizado_en'];
 const PUBLICAS = 'id,variante_id,talla,estado,vigencia_desde,vence_en,activa';
-const COLUMNAS_VISTA = ['id', 'codigoInterno', 'referencia', 'nombre', 'marca', 'categoria', 'descripcion', 'segmento', 'destacado', 'nuevoIngreso', 'orden', 'variantes', 'publico'];
+// 24: publicadoHasta al final (20261126010000).
+const COLUMNAS_VISTA = ['id', 'codigoInterno', 'referencia', 'nombre', 'marca', 'categoria', 'descripcion', 'segmento', 'destacado', 'nuevoIngreso', 'orden', 'variantes', 'publico', 'publicadoHasta'];
 
 let correctas = 0;
 let fallidas = 0;
@@ -122,7 +123,7 @@ try {
   titulo('A · Visitante (anon): solo la clave publicable, como la tienda');
   const catalogo = await pedir('GET', `${REST}/catalogo_publico?order=orden`);
   esperar('A lee catalogo_publico', catalogo.s === 200 && catalogo.d.length === activos, breve(catalogo));
-  esperar('A la vista tiene exactamente sus 13 columnas, en orden (16.3: publico al final)', JSON.stringify(Object.keys(catalogo.d[0] || {})) === JSON.stringify(COLUMNAS_VISTA), Object.keys(catalogo.d[0] || {}).join(','));
+  esperar('A la vista tiene exactamente sus 14 columnas, en orden (16.3: publico; 24: publicadoHasta al final)', JSON.stringify(Object.keys(catalogo.d[0] || {})) === JSON.stringify(COLUMNAS_VISTA), Object.keys(catalogo.d[0] || {}).join(','));
   esperar('A la vista no contiene ningún dato interno', !catalogo.texto.includes(CENTINELA) && !catalogo.texto.includes(MIGRADO) && !/"(nota|estado_migrado|publicado_en|confirmado_en|registrado_en|vigencia_horas|origen)"/.test(catalogo.texto));
   for (const [t, c] of [['productos', 'id,nombre'], ['variantes', 'id,color'], ['tallas', PUBLICAS], ['fotos', 'id,ruta']]) {
     const x = await pedir('GET', `${REST}/${t}?select=${c}&limit=1`);

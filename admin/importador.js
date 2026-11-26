@@ -35,6 +35,10 @@
  *    proveedor, descripciones), revisión por tarjeta y «Añadir al lote». Coste, condiciones y venta
  *    sugerida quedan separados; el precio de venta elegido es el único que se guarda (el coste nunca se
  *    publica). Adoptar el sugerido cuenta como escrito a mano: ningún ajuste ni relectura lo cambia.
+ *
+ * Etapa 24
+ *  - «Importar chat exportado» (importar-chat.js): una exportación de WhatsApp con sus archivos, con periodo y revisión
+ *    de asociaciones. Solo lo elegido pasa al lote; crear y actualizar siguen siendo los caminos de siempre.
  */
 (() => {
   "use strict";
@@ -56,8 +60,16 @@
   const novedades = () => inventario || (inventario = window.GamaTallaNovedades.crear({
     $, nodo, boton, campo, mensaje, formatoPesos, mayus, uuid, pestana, panel, fotos, texto, almacen, comun, pdf,
     lote: () => lote, almacenOk: () => almacenOk, ocupado: () => guardando || anadiendoPdf || Boolean(leyendoPdf), fijarOcupado: (v) => { guardando = v; pintarPie(); },
-    reabrirAlmacen, falloLocal, perfiles: () => perfiles, perfilLote, esGeneral, textoPublico, numero, editable, conContenido, colorDe, separarPublicacion, existeObjeto, descargar, formatoFecha, fechaDoc: (f) => fechaDoc(f),
+    reabrirAlmacen, falloLocal, perfiles: () => perfiles, perfilLote, esGeneral, textoPublico, numero, editable, conContenido, colorDe, separarPublicacion, existeObjeto, descargar, alResultado: (f, operacion, variante) => chat().alResultado(f, operacion, variante), formatoFecha, fechaDoc: (f) => fechaDoc(f),
     analisisPdf, anadidaPdf, decisionPdf, miniaturaPdf, repintarPdf, cambio: () => cambioPdf(), pintar, pintarPie, repintarFicha, programar, programarGuardado, guardarBorrador
+  }));
+  // Etapa 24: «Importar chat exportado» (importar-chat.js). Se crea una vez y usa las utilidades de este archivo.
+  let exportacionChat = null;
+  const chat = () => exportacionChat || (exportacionChat = window.GamaTallaImportarChat.crear({
+    $, nodo, boton, campo, mensaje, formatoPesos, mayus, uuid, nuevaClave, panel, fotos, texto, almacen, comun, pdf, novedades,
+    lote: () => lote, ambito: () => ambitoActual, almacenOk: () => almacenOk, borradores: () => borradoresLista, ocupado: () => guardando || anadiendoPdf || Boolean(leyendoPdf),
+    perfilLote, marcasConocidas, textoPublico, numero, editable, fichaNueva, colorNuevo, fichaVacia, aplicarTexto, proponerDesde, aplicarRegla, colorDe, listaNumeros: (l) => listaNumeros(l), procesarFotos,
+    abrirPdf, leerPdfs, tamano, formatoFecha: (f) => formatoFecha(f), pintar, pintarPie, repintarFicha, programar, programarGuardado, guardarBorrador
   }));
   let claves = 0;
   const nuevaClave = (prefijo) => `${prefijo}${++claves}`;
@@ -71,6 +83,11 @@
   let guardando = false;
   let origen = null;        // botón que abrió el importador
   let formaMuestra = null;  // ¿el servidor guarda la forma de cada color?
+  // Etapa 24: ¿el servidor guarda la duración de la publicación? (migración 20261126010000)
+  let plazoServidor = null;
+  const P = () => window.GamaTallaPlazo;
+  const eleccionPlazo = (v, conservar = false) => (v && ["sin", "dias", ...(conservar ? ["conservar"] : [])].includes(v.modo) && typeof v.dias === "string" && v.dias.length <= 6
+    ? { modo: v.modo, dias: v.dias } : { modo: conservar ? "conservar" : "sin", dias: "" });
   const temporizadores = new Map();
 
   // Etapa 20: ámbito local (proyecto + usuario), perfiles y estado del guardado en este navegador.
@@ -96,7 +113,7 @@
        instantánea en «instantaneas») y el pegado de varias publicaciones en curso. */
     const base = { id: uuid(), ambito: ambitoActual, creado: new Date().toISOString(), instantaneas: {}, perfilLote: CLAVE_GENERAL, pegado: null };
     if (perfilElegido) base.perfilLote = guardarInstantanea(base, perfilElegido);
-    return { ...base, fichas: [fichaNueva(base.perfilLote)], margen: "", categoria: "", segmento: CONSERVAR, publico: CONSERVAR,
+    return { ...base, fichas: [fichaNueva(base.perfilLote)], margen: "", categoria: "", segmento: CONSERVAR, publico: CONSERVAR, plazo: { modo: "conservar", dias: "" },
       ajustesAbiertos: false, erroresAjustes: {}, resumenAjustes: null, destinos: null, avisoDestinos: "" };
   }
   function fichaNueva(perfil = lote?.perfilLote || CLAVE_GENERAL) {
@@ -111,7 +128,10 @@
       perfil, origenCategoria: "", descartadas: new Set(),
       // Etapa 20: cantidad de colores pedida («(2 colores)» o escrita a mano). Dato de preparación: no se
       // guarda en el catálogo. Texto tal cual ("" = sin indicar).
-      coloresPedidos: ""
+      coloresPedidos: "",
+      // Etapa 24: duración de la publicación de la zapatilla nueva (sin vencimiento por omisión). Se guarda con ella;
+      // el plazo empieza al publicarla, no al guardarla oculta.
+      plazo: { modo: "sin", dias: "" }
     };
   }
   function colorNuevo() {
@@ -134,7 +154,9 @@
       margenAplicado: null,
       // Etapa 21: procedencia en el catálogo PDF, sus importes (coste con condiciones, venta sugerida) y de
       // dónde sale el precio de venta: "" (automático o vacío), "manual" o "sugerido" (adoptado del PDF).
-      procedencia: "", pdf: null, origenVenta: ""
+      procedencia: "", pdf: null, origenVenta: "",
+      // Etapa 24: mensajes de la exportación de WhatsApp de los que sale y fotos que le faltan (no se publica).
+      chat: null
     };
   }
 
@@ -149,7 +171,8 @@
   const editable = (f) => f.estado !== "guardada" && f.estado !== "guardando";
   // Fichas que «Guardar lote como oculto» crearía (las resueltas en «Novedades» no crean zapatillas).
   // Etapa 23: con «Novedades» abierta, la única ficha en blanco no cuenta: quizá solo se actualiza lo existente.
-  const porCrear = (f) => editable(f) && f.seleccionada && !novedades().fichaResuelta(f) && !(lote.fichas.length === 1 && novedades().abierto() && fichaVacia(f));
+  // Etapa 24: tampoco con un chat en revisión.
+  const porCrear = (f) => editable(f) && f.seleccionada && !novedades().fichaResuelta(f) && !(lote.fichas.length === 1 && (novedades().abierto() || chat().abierto()) && fichaVacia(f));
   const numero = (f) => lote.fichas.indexOf(f) + 1;
   const nombreFicha = (f) => [f.marca, f.modelo].map((t) => t.trim()).filter(Boolean).join(" ") || "sin nombre";
   // Etapa 19: el público identifica la versión de un mismo modelo («NIKE 7 CAMARAS · Dama»). El modelo
@@ -305,6 +328,7 @@
     c.expresionRegla = r.expresionRegla;
     c.notaRegla = r.reglaTallas && r.tallasExplicitas ? r.notasRegla.join(" ") : "";
     c.omitido = r.omitido;
+    chat().alLeerTexto(f, c);
     if (!c.ventaManual) ventaAutomatica(c);
     if (esPrincipal && !f.editados.has("colores")) {
       // Etapa 20: cantidad de colores del mensaje. Solo se anota: los colores se preparan con una acción expresa
@@ -405,7 +429,8 @@
     }
     // Etapa 19: primero lo que afecta a varias fichas (ajustes plegables y fotos por lote), después las fichas.
     // Etapa 20: delante, el proveedor y el pegado de varias publicaciones.
-    cuerpo.replaceChildren(pintarEntrada(), ...(lote.pegado ? [pintarPegado()] : []), ...(lote.pdf ? [pintarPdf()] : []), ...(novedades().abierto() ? [novedades().pintar()] : []), pintarAjustes(), pintarReparto(), pintarListaFichas(), pintarAgregar(), pintarListas());
+    cuerpo.replaceChildren(pintarEntrada(), ...(lote.pegado ? [pintarPegado()] : []), ...(lote.chat ? [chat().pintar()] : []), ...(lote.pdf ? [pintarPdf()] : []), ...(novedades().abierto() ? [novedades().pintar()] : []), pintarAjustes(), pintarReparto(), pintarListaFichas(), pintarAgregar(), pintarListas());
+    chat().pintarBarraPie(); // etapa 24: la barra de la revisión del chat vive en el pie (o se oculta)
     pintarPie();
     programarGuardado();
   }
@@ -467,7 +492,10 @@
     estado.hidden = !lote.resumenAjustes?.texto;
     acciones.append(aplicar, estado);
 
-    s.append(resumen, nota, seleccion, publico, categoria, guia, margen, acciones);
+    const plazo = P().campo({ nodo, id: "imp-lote-plazo", clave: "lote", eleccion: eleccionPlazo(lote.plazo, true), conservar: true, error: lote.erroresAjustes?.plazo || "",
+      ayuda: "Solo para las zapatillas nuevas de este lote (nunca cambia productos existentes). «Sin cambiar»: cada ficha conserva la suya; las elegidas a mano se conservan. El plazo empieza al publicarlas.",
+      bloqueado: plazoServidor === false ? "Este servidor todavía no admite la duración de la publicación (falta la migración 20261126010000)." : "" });
+    s.append(resumen, nota, seleccion, publico, categoria, guia, margen, plazo, acciones);
     return s;
   }
 
@@ -748,7 +776,7 @@
 
     // 1. El mensaje: lo primero que se ve al abrir.
     const mensajeCaja = nodo("div", "campo importador-mensaje");
-    const etiqueta = nodo("label", "importador-mensaje-etiqueta", c.procedencia ? "Texto preparado desde el catálogo PDF" : "Pega aquí el mensaje de WhatsApp");
+    const etiqueta = nodo("label", "importador-mensaje-etiqueta", c.chat ? "Mensaje del chat exportado" : c.procedencia ? "Texto preparado desde el catálogo PDF" : "Pega aquí el mensaje de WhatsApp");
     etiqueta.htmlFor = `imp-${c.clave}-texto`;
     const area = nodo("textarea");
     area.id = `imp-${c.clave}-texto`;
@@ -769,6 +797,8 @@
       nota.id = `imp-${c.clave}-procedencia`;
       mensajeCaja.append(nota);
     }
+    const notaChat = chat().pintarNotaColor(f, c);
+    if (notaChat) mensajeCaja.append(notaChat);
     if (c.pdf?.incompatible) mensajeCaja.append(nodo("p", "editor-nota importador-pdf-incompatible", c.pdf.incompatible));
     // Etapa 20: color preparado desde la publicación de la ficha («(2 colores)»).
     if (c.preparado && !c.texto.trim()) {
@@ -866,7 +896,7 @@
         radio.dataset.color = c.clave;
         radio.dataset.cprecio = "1";
         // Etapa 21: con la condición del catálogo PDF («disponible por caja»), si la hay.
-        const condicion = c.pdf?.costes?.find((x) => x.importe === valor);
+        const condicion = (c.pdf?.costes || c.chat?.costes)?.find((x) => x.importe === valor);
         caja.append(radio, nodo("span", "", condicion ? `${formatoPesos(valor)} · ${condicion.condicion ? condicion.condicion.toLocaleLowerCase("es") : "precio"}${condicion.general ? "" : " (condicionado)"}` : formatoPesos(valor)));
         listaPrecios.append(caja);
       });
@@ -889,7 +919,10 @@
         ayuda: f.origenCategoria === "perfil" && f.categoria ? `Categoría habitual del perfil «${perfilDe(f).nombre}». Puedes cambiarla.` : "" }));
       ajustes.push(filaCategoria,
         radios({ nombre: `imp-${f.clave}-segmento`, leyenda: "Tabla de la guía de tallas", opciones: comun().SEGMENTOS, valor: f.segmento, datos: { ficha: f.clave, fcampo: "segmento" } }),
-        nodo("p", "campo-ayuda", "El público decide dónde aparece en la tienda; la guía de tallas, qué tabla de equivalencias se muestra. Son independientes."));
+        nodo("p", "campo-ayuda", "El público decide dónde aparece en la tienda; la guía de tallas, qué tabla de equivalencias se muestra. Son independientes."),
+        P().campo({ nodo, id: `imp-${f.clave}-plazo`, clave: f.clave, eleccion: f.plazo, error: f.errorPlazo || "",
+          ayuda: "Se guarda oculta: el plazo empieza cuando la publiques (cada día, 24 horas desde la confirmación del servidor).",
+          bloqueado: plazoServidor === false ? "Este servidor todavía no admite la duración de la publicación (falta la migración 20261126010000): no se programará ningún vencimiento." : "" }));
     }
     const forma = comun().crearCampoPresentacion({ id: `imp-${c.clave}-forma`, idTono: `imp-${c.clave}-muestra`, nombre: nombreColor || `el color ${i + 1}`,
       forma: c.forma, muestra: c.muestra, foto: fotoPrincipal(c), bloqueadoForma: formaMuestra === false,
@@ -1149,6 +1182,7 @@
       const propietaria = lote.fichas.find((x) => x.colores.includes(c)) || f;
       repintarFicha(propietaria);
       novedades().alCambiarFotos(propietaria, c);
+      chat().alCambiarFotos();
     }
   }
 
@@ -1834,6 +1868,7 @@
     r.estado = { texto: partes.join(" "), tipo: quedan.sinFoto.length || r.items.length ? "aviso" : "ok" };
     for (const f of tocadas) repintarFicha(f);
     for (const f of tocadas) for (const c of f.colores) novedades().alCambiarFotos(f, c);
+    chat().alCambiarFotos();
     repintarReparto();
     mensaje(r.estado.texto, r.estado.tipo);
     ($("#imp-reparto-asignar") || $("#imp-reparto-titulo"))?.focus({ preventScroll: true });
@@ -1919,8 +1954,15 @@
     exigir(f.modelo.trim() && f.modelo.trim().length <= C.LIM.nombre, `imp-${f.clave}-modelo`, "Escribe el modelo.");
     exigir(f.categoria.trim() && f.categoria.trim().length <= C.LIM.categoria, `imp-${f.clave}-categoria`, "Escribe la categoría.");
     exigir(C.PUBLICOS.some(([v]) => v === f.publico), `imp-${f.clave}-publico-0`, "Elige el público: Hombre, Dama o Unisex.");
+    // Etapa 24: duración entera de 1 a 365 días; sin la migración no se promete un vencimiento.
+    const plazo = P().valorDe(f.plazo);
+    f.errorPlazo = plazo.error || "";
+    if (plazo.error) exigir(false, `imp-${f.clave}-plazo-numero`, plazo.error);
+    else if (plazo.valor && plazoServidor === false) exigir(false, `imp-${f.clave}-plazo-numero`, "Este servidor todavía no admite la duración de la publicación (falta la migración 20261126010000): elige «Sin vencimiento» o aplica la migración.");
     // Etapa 23: una foto ya reconocida (o con dudas) no crea otra zapatilla sin decidirlo.
     errores.push(...novedades().erroresFicha(f));
+    // Etapa 24: fotos del chat anunciadas para esta ficha que aún no se añadieron.
+    errores.push(...chat().erroresFicha(f));
     if (coincidenciaLote(f)) errores.push({ campo: null, mensaje: "Decide si es otro color de la ficha con el mismo modelo (agrúpala) o una zapatilla distinta." });
     // Una versión para otro público ya en el catálogo no pide decisión: es otra zapatilla.
     if (relacionCatalogo(f).mismas.length && !f.decisionCatalogo) {
@@ -1952,6 +1994,7 @@
     return {
       id: f.id, codigo_interno: "", publico: f.publico, nombre: mayus(f.modelo.trim()), marca: mayus(f.marca.trim()), categoria: mayus(f.categoria.trim()),
       referencia_proveedor: null, descripcion: null, segmento: f.segmento || null, destacado: false, nuevo_ingreso: false, orden: 0,
+      ...(plazoServidor === true && P().valorDe(f.plazo).valor ? { dias_publicacion: P().valorDe(f.plazo).valor } : {}),
       variantes: f.colores.map((c, i) => {
         const variante = {
           id: c.id, codigo_variante: "", color: mayus(c.color.trim()), referencia_variante: null,
@@ -1970,6 +2013,7 @@
   // soloFicha: «Reintentar» de una ficha. Sin argumento, todas las marcadas.
   async function guardarLote(soloFicha = null) {
     if (!lote || guardando) return;
+    if (chat().ocupado()) { mensaje("Espera a que terminen de añadirse las fotos del chat, o detén el proceso.", "aviso"); return; }
     const marcadas = lote.fichas.filter((f) => porCrear(f) && (!soloFicha || f === soloFicha));
     const sinAplicar = novedades().porAplicar();
     const avisoAplicar = sinAplicar ? ` ${sinAplicar === 1 ? "1 zapatilla existente tiene" : `${sinAplicar} zapatillas existentes tienen`} cambios elegidos: se aplican con «Aplicar cambios seleccionados».` : "";
@@ -1990,12 +2034,25 @@
       enfocarError(primero);
       return;
     }
-    if (formaMuestra === null) formaMuestra = await comun().capacidadForma();
-
+    /* Etapa 24: el guardado se reserva ANTES de cualquier espera. El botón es de tipo «submit»: su clic llama aquí y,
+       si al terminar el clic el botón sigue activo, el formulario envía «submit», que también llama aquí. Tras recuperar
+       un borrador, las capacidades del servidor aún no se conocían y se esperaban antes de reservar: el segundo disparo
+       entraba en paralelo y cada ficha se enviaba dos veces (comprobado con sus operaciones). Ahora el segundo encuentra
+       «guardando» y no hace nada. */
     guardando = true;
     pintarPie();
     const resumen = { guardadas: 0, fallidas: 0, sinConfirmar: 0, sinRespaldo: 0, sinIntentar: 0, alDia: true };
     try {
+      if (formaMuestra === null) formaMuestra = await comun().capacidadForma();
+      if (plazoServidor === null) plazoServidor = await comun().capacidadPlazo();
+      // Sin la migración del plazo, una ficha que pide días no se guarda sin ellos: se dice y no se envía nada.
+      const sinPlazo = plazoServidor === false ? validas.filter((f) => P().valorDe(f.plazo).valor) : [];
+      if (sinPlazo.length) {
+        for (const f of sinPlazo) { f.errores = validarFicha(f); repintarFicha(f); }
+        mensaje(`Este servidor todavía no admite la duración de la publicación (falta la migración 20261126010000): ${sinPlazo.length === 1 ? "la ficha" : "las fichas"} ${listaNumeros(sinPlazo)} ${sinPlazo.length === 1 ? "pide" : "piden"} días. No se guardó nada.`, "aviso");
+        enfocarError(sinPlazo[0]);
+        return;
+      }
       // Sin almacenamiento local no se escribe: quizá ya se puede guardar (se vuelve a intentar abrirlo).
       if (!almacenOk) await novedades().recuperarAlmacen();
       const acceso = await panel().comprobarAcceso();
@@ -2144,6 +2201,7 @@
     }
     f.mensaje = avisos.join(" ");
     repintarFicha(f);
+    chat().alResultado(f, operacion);
     // Etapa 23: la creación está confirmada; ahora sí se recuerda la relación que estaba pendiente.
     const loteActual = lote;
     return novedades().trasCrear(f, operacion, f.codigo).then(() => {
@@ -2175,6 +2233,7 @@
       f.codigo = r.data.codigo_interno;
       f.pendiente = null;
       f.mensaje = "Se creó con un guardado anterior de este lote: ábrela en el editor y revisa que tenga los datos actuales.";
+      chat().alResultado(f, r.data.ultima_operacion);
     } else if (!r.data) {
       f.estado = "sin-confirmar";
       f.mensaje = "Se perdió la respuesta y la zapatilla todavía no aparece en el servidor. Comprueba otra vez; si sigue sin aparecer, vuelve a guardar el lote (usa la misma operación: no se duplica).";
@@ -2310,11 +2369,16 @@
     if (categoria.length > C.LIM.categoria) errores.categoria = `La categoría admite hasta ${C.LIM.categoria} caracteres.`;
     const publico = C.PUBLICOS.some(([v]) => v === lote.publico) ? lote.publico : null;
     const segmento = lote.segmento !== CONSERVAR && C.SEGMENTOS.some(([v]) => v === lote.segmento) ? lote.segmento : null;
+    // Etapa 24: «Sin cambiar» (no se toca), «Sin vencimiento» o un número de días.
+    lote.plazo = eleccionPlazo(lote.plazo, true);
+    const plazo = P().valorDe(lote.plazo);
+    if (plazo.error) errores.plazo = plazo.error;
+    else if (plazo.valor !== undefined && plazoServidor === false) errores.plazo = "Este servidor todavía no admite la duración de la publicación (falta la migración 20261126010000).";
     lote.erroresAjustes = errores;
     if (Object.keys(errores).length) {
       lote.resumenAjustes = { texto: "Corrige el ajuste marcado: no se cambió ninguna ficha.", tipo: "aviso" };
       repintarAjustes();
-      (document.getElementById(errores.categoria ? "imp-categoria" : "imp-margen"))?.focus();
+      (document.getElementById(errores.categoria ? "imp-categoria" : errores.margen ? "imp-margen" : "imp-lote-plazo-numero"))?.focus();
       mensaje(lote.resumenAjustes.texto, "aviso");
       return;
     }
@@ -2326,8 +2390,8 @@
       mensaje(texto, "aviso");
       document.querySelector(foco)?.focus();
     };
-    if (!publico && !categoria && segmento === null && margen === null) {
-      avisar("Elige al menos un ajuste: público, categoría, guía de tallas o importe a sumar al precio del proveedor.", "#imp-lote-publico input:checked");
+    if (!publico && !categoria && segmento === null && margen === null && plazo.valor === undefined) {
+      avisar("Elige al menos un ajuste: público, categoría, guía de tallas, importe a sumar al precio del proveedor o duración de la publicación.", "#imp-lote-publico input:checked");
       return;
     }
     if (!marcadas.length) { avisar("Marca al menos una ficha en «Fichas que recibirán los ajustes».", "#imp-destinos input:not(:disabled)"); return; }
@@ -2336,7 +2400,14 @@
     let manuales = 0;
     let adoptados = 0; // etapa 21: precio de venta sugerido del PDF, adoptado tal cual
     let sinProveedor = 0;
+    let plazoManual = 0;
+    let plazoAplicado = 0;
     for (const f of marcadas) {
+      // La duración escrita a mano en la ficha se conserva; solo las fichas elegidas reciben la del lote.
+      if (plazo.valor !== undefined) {
+        if (f.editados.has("plazo")) plazoManual += 1;
+        else { f.plazo = plazo.valor === null ? { modo: "sin", dias: "" } : { modo: "dias", dias: String(plazo.valor) }; f.errorPlazo = ""; plazoAplicado += 1; }
+      }
       if (publico) { f.publico = publico; f.editados.add("publico"); f.revisar.delete("publico"); aplicarRegla(f); }
       // Una categoría aplicada al lote cuenta como escrita a mano: el perfil no la sustituye.
       if (categoria) { f.categoria = categoria; f.editados.add("categoria"); f.origenCategoria = ""; }
@@ -2364,10 +2435,12 @@
     if (categoria) hechos.push(`categoría ${categoria}`);
     if (segmento !== null) hechos.push(`guía de tallas «${segmento ? C.SEGMENTOS.find(([v]) => v === segmento)[1] : "Sin indicar"}»`);
     if (margen !== null) hechos.push(`precio de venta = proveedor + ${formatoPesos(margen)} en ${aplicados} ${aplicados === 1 ? "color" : "colores"}`);
+    if (plazo.valor !== undefined) hechos.push(`duración de la publicación «${plazo.valor === null ? "Sin vencimiento" : P().textoDuracion(plazo.valor)}» en ${plazoAplicado} ${plazoAplicado === 1 ? "ficha" : "fichas"}`);
     const partes = [`${marcadas.length === 1 ? "1 ficha actualizada" : `${marcadas.length} fichas actualizadas`}: ${hechos.join(", ")}.`];
     if (manuales) partes.push(`${manuales === 1 ? "1 precio escrito a mano se conservó" : `${manuales} precios escritos a mano se conservaron`}.`);
     if (adoptados) partes.push(`${adoptados === 1 ? "1 precio de venta sugerido del PDF se conservó" : `${adoptados} precios de venta sugeridos del PDF se conservaron`} tal cual: no se les suma el importe.`);
     if (sinProveedor) partes.push(`${sinProveedor === 1 ? "1 color no tiene" : `${sinProveedor} colores no tienen`} precio del proveedor: su precio de venta queda por revisar.`);
+    if (plazoManual) partes.push(`${plazoManual === 1 ? "1 ficha conserva la duración" : `${plazoManual} fichas conservan la duración`} elegida a mano.`);
     partes.push(`Actualizadas: ${marcadas.length === 1 ? "ficha" : "fichas"} ${listaNumeros(marcadas)}. Se guardan con «Guardar lote como oculto».`);
     lote.resumenAjustes = { texto: partes.join(" "), tipo: sinProveedor ? "aviso" : "ok" };
     repintarAjustes();
@@ -2438,9 +2511,13 @@
     const comparar = boton("Comparar con mi inventario", "nov-abrir", "boton boton-secundario boton-compacto");
     comparar.id = "imp-nov-abrir";
     comparar.setAttribute("aria-expanded", String(novedades().abierto()));
-    botones.append(pegar, catalogo, comparar);
+    // Etapa 24: exportación de WhatsApp con sus archivos.
+    const exportado = boton("Importar chat exportado", "chat-abrir", "boton boton-secundario boton-compacto");
+    exportado.id = "imp-chat-abrir";
+    exportado.setAttribute("aria-expanded", String(chat().abierto()));
+    botones.append(pegar, exportado, catalogo, comparar);
     cabecera.append(h, botones);
-    const ayuda = nodo("p", "campo-ayuda importador-entrada-ayuda", "Pega varios mensajes de WhatsApp a la vez y revisa cómo se separan, importa el catálogo PDF del proveedor, o pega cada publicación en su ficha, más abajo.");
+    const ayuda = nodo("p", "campo-ayuda importador-entrada-ayuda", "Pega varios mensajes de WhatsApp a la vez y revisa cómo se separan, importa el chat exportado con sus fotos o el catálogo PDF del proveedor, o pega cada publicación en su ficha, más abajo.");
     s.append(cabecera, ayuda, pintarPerfiles());
     return s;
   }
@@ -4173,7 +4250,7 @@
     || String(f.coloresPedidos ?? "").trim() || f.colores.length > 1 || f.colores.some(colorConContenido));
   // Ajustes del lote elegidos (aunque aún no haya fichas con datos): también son trabajo que recuperar.
   const ajustesDe = (l) => Boolean(String(l.margen).trim() || String(l.categoria).trim() || l.segmento !== CONSERVAR || l.publico !== CONSERVAR
-    || l.destinos !== null || l.perfilLote !== CLAVE_GENERAL);
+    || l.destinos !== null || l.perfilLote !== CLAVE_GENERAL || (l.plazo && l.plazo.modo !== "conservar"));
   // Los ajustes solo son trabajo pendiente mientras quede alguna ficha sin guardar a la que aplicarlos: en un
   // lote con todas sus fichas ya en Supabase, los ajustes ya se aplicaron y se guardaron.
   const ajustesPendientes = (l) => ajustesDe(l) && l.fichas.some((f) => f.estado !== "guardada");
@@ -4181,7 +4258,7 @@
   // guardando o quedaron sin confirmar), imágenes del reparto, un pegado o ajustes del lote.
   function pendientesDe(l) {
     return l.fichas.filter((f) => f.estado !== "guardada" && conContenido(f)).length + (l.reparto?.items.length || 0) + (l.pegado?.texto.trim() ? 1 : 0)
-      + (ajustesPendientes(l) ? 1 : 0) + (l.pdf?.documentos?.length ? 1 : 0) + novedades().pendientes(l);
+      + (ajustesPendientes(l) ? 1 : 0) + (l.pdf?.documentos?.length ? 1 : 0) + chat().pendientes(l) + novedades().pendientes(l);
   }
   const hayContenido = (l) => pendientesDe(l) > 0 || l.fichas.some((f) => f.estado !== "borrador");
 
@@ -4218,6 +4295,8 @@
       // una foto final lista para publicar; al añadirla al lote, fotos.js la prepara como cualquier otra.
       if (blob) lista.push({ ref, clase: "pdf", blob, nombre: "catalogo-pdf" });
     }
+    // Etapa 24: el texto del chat en revisión (una vez). Sus imágenes no: se vuelven a elegir.
+    lista.push(...chat().fotosPendientes(l));
     return lista;
   }
   function registroDe(l) {
@@ -4226,7 +4305,7 @@
       fichas: l.fichas.length, guardadas: l.fichas.filter((f) => f.estado === "guardada").length, pendientes: pendientesDe(l),
       // Etapa 20: qué está pendiente, para la lista de borradores.
       detalle: { fichas: l.fichas.filter((f) => f.estado !== "guardada" && conContenido(f)).length, imagenes: l.reparto?.items.length || 0, pegado: Boolean(l.pegado?.texto.trim()), ajustes: ajustesPendientes(l),
-        pdf: l.pdf?.documentos?.length || 0 },
+        pdf: l.pdf?.documentos?.length || 0, chat: chat().pendientes(l) },
       datos: serializar(l)
     };
   }
@@ -4313,6 +4392,8 @@
     exigir(l && typeof l === "object" && Array.isArray(l.fichas) && l.fichas.length >= 1 && l.fichas.length <= 400, "La lista de fichas no es válida.");
     exigir(l.destinos === null || l.destinos === undefined || l.destinos instanceof Set, "La selección de ajustes no es válida.");
     exigir(!l.instantaneas || typeof l.instantaneas === "object", "Los perfiles del borrador no son válidos.");
+    // Etapa 24: duración de la publicación en los ajustes del lote (los borradores anteriores no la tienen).
+    l.plazo = eleccionPlazo(l.plazo, true);
     for (const f of l.fichas) {
       exigir(f && RE_CLAVE.test(f.clave) && UUID.test(f.id) && ESTADOS_FICHA.has(f.estado), "Una ficha no es válida.");
       for (const k of ["marca", "modelo", "categoria", "segmento"]) exigir(cadenaHasta(f[k] ?? "", 200), `Una ficha tiene un ${k} no válido.`);
@@ -4321,6 +4402,8 @@
       if (!(f.descartadas instanceof Set)) f.descartadas = new Set();
       // Etapa 20: cantidad de colores (texto). Los borradores anteriores no la tienen.
       if (f.coloresPedidos === undefined || f.coloresPedidos === null) f.coloresPedidos = "";
+      // Etapa 24: duración de la publicación. Los borradores anteriores no la tienen: sin vencimiento.
+      f.plazo = eleccionPlazo(f.plazo);
       exigir(cadenaHasta(String(f.coloresPedidos), 10), "Una ficha tiene una cantidad de colores no válida.");
       exigir(Array.isArray(f.colores) && f.colores.length >= 1 && f.colores.length <= 40, "Una ficha tiene una lista de colores no válida.");
       exigir(!f.pendiente || (UUID.test(f.pendiente.operacion) && typeof f.pendiente.huella === "string" && f.pendiente.datos), "Una operación de guardado no es válida.");
@@ -4350,6 +4433,7 @@
       if (typeof f.memoria !== "string") f.memoria = "";
     }
     novedades().normalizar(l);
+    chat().normalizar(l);
     if (l.reparto) {
       exigir(Array.isArray(l.reparto.items) && l.reparto.items.length <= MAX_REPARTO, "El reparto de fotos no es válido.");
       for (const it of l.reparto.items) exigir(it && RE_CLAVE.test(it.clave) && ["procesando", "lista", "error"].includes(it.estado) && (!it.ref || UUID.test(it.ref)), "Una imagen del reparto no es válida.");
@@ -4467,6 +4551,7 @@
       cambioPdf();
     }
     novedades().restaurarFotos(l, fotosGuardadas);
+    chat().restaurarFotos(l, fotosGuardadas);
     if (l.reparto) {
       l.reparto.items.forEach((it) => { vistas(it.clave); restaurarFoto(it, fotosGuardadas, false); });
       if (typeof l.reparto.abierto !== "string") l.reparto.abierto = null;
@@ -4567,7 +4652,7 @@
     if (!d) return `${b.pendientes} con trabajo pendiente`;
     const partes = [d.fichas ? `${d.fichas} ${d.fichas === 1 ? "ficha" : "fichas"} sin guardar` : "", d.imagenes ? `${d.imagenes} ${d.imagenes === 1 ? "imagen" : "imágenes"} sin asignar` : "",
       d.pegado ? "un pegado sin crear" : "", d.ajustes ? "ajustes del lote" : "",
-      d.pdf ? `una importación de catálogo PDF (${d.pdf === 1 ? "1 documento" : `${d.pdf} documentos`})` : ""].filter(Boolean);
+      d.pdf ? `una importación de catálogo PDF (${d.pdf === 1 ? "1 documento" : `${d.pdf} documentos`})` : "", d.chat ? "la revisión de un chat exportado" : ""].filter(Boolean);
     return `Pendiente: ${partes.join(", ")}`;
   }
   // Espacio legible: KB, MB o GB según el tamaño.
@@ -4724,6 +4809,7 @@
     estadoLocal("guardado", "", "", leido.registro.actualizado);
     if (pendientesDe(l) > 0) ultimoBorrador = { ambito, id };
     reanudarProcesos();
+    chat().sincronizar(); // resultados ya confirmados que quedaron sin anotar en la procedencia
     return control;
   }
   async function empezarLote() {
@@ -4849,6 +4935,7 @@
     const l = raiz.lote;
     l.id = uuid();
     novedades().adaptar(l);
+    chat().adaptar(l);
     for (const f of l.fichas) {
       f.id = uuid();
       f.pendiente = null;
@@ -4900,6 +4987,7 @@
     if (!l) return Promise.resolve();
     leyendoPdf?.controlador.abort();
     soltarUrlsPdf();
+    chat().soltar();
     lote = null;
     clearTimeout(temporizadorGuardado);
     primerCambio = 0;
@@ -5106,6 +5194,7 @@
     if (guardando && accion !== "cerrar") return;
     if (alClicEtapa20(accion, b)) return;
     if (alClicPdf(accion, b)) return;
+    if (chat().alClic(accion, b)) return;
     if (novedades().alClic(accion, b)) return;
     const f = fichaDe(b.dataset.ficha);
     switch (accion) {
@@ -5186,6 +5275,7 @@
         }
         ref.ficha.pendiente = null;
         repintarFicha(ref.ficha);
+        chat().alCambiarFotos();
         // Tras quitar: la foto que ocupa su lugar (si era la principal, la nueva principal) o «Añadir fotos».
         const siguiente = ref.color.fotos[Math.min(i, ref.color.fotos.length - 1)];
         const destino = accion === "foto-principal"
@@ -5214,6 +5304,8 @@
     const n = e.target;
     // Etapa 21: revisión del catálogo PDF.
     if (alEscribirPdf(n)) return;
+    // Etapa 24: revisión del chat exportado.
+    if (chat().alEscribir(n)) return;
     // Etapa 23: novedades y memoria.
     if (novedades().alEscribir(n)) return;
     // Etapa 20: pegado, perfiles y «Recordar para este proveedor».
@@ -5256,6 +5348,22 @@
       lote.avisoDestinos = "";
       lote.resumenAjustes = null;
       repintarAjustes();
+      return;
+    }
+    if (n.dataset.plazoModo || n.dataset.plazoDias) {
+      // Etapa 24: duración de la publicación de una ficha (clave de la ficha) o de los ajustes («lote»).
+      const clave = n.dataset.plazoModo || n.dataset.plazoDias;
+      const destino = clave === "lote" ? lote : fichaDe(clave);
+      if (!destino || (destino !== lote && !editable(destino))) return;
+      if (n.dataset.plazoModo) { if (!n.checked) return; destino.plazo = { ...destino.plazo, modo: n.value }; }
+      else {
+        destino.plazo = { modo: "dias", dias: n.value };
+        const r = document.getElementById(`${n.id.replace(/-numero$/, "")}-dias`);
+        if (r && !r.checked) r.checked = true;
+      }
+      if (destino !== lote) { destino.editados.add("plazo"); destino.pendiente = null; destino.errorPlazo = ""; }
+      else { lote.erroresAjustes = { ...(lote.erroresAjustes || {}), plazo: "" }; lote.resumenAjustes = null; }
+      if (n.getAttribute("aria-invalid") === "true") n.removeAttribute("aria-invalid");
       return;
     }
     if (n.dataset.lote) {
@@ -5385,6 +5493,12 @@
       if (!guardando && elegidos.length) leerPdfs(elegidos);
       return;
     }
+    if (n.dataset.chatArchivos) {
+      const elegidos = [...(n.files || [])];
+      n.value = "";
+      if (!guardando && elegidos.length) chat().cargar(elegidos);
+      return;
+    }
     if (n.dataset.reparto) {
       const elegidos = [...(n.files || [])];
       n.value = "";
@@ -5436,7 +5550,7 @@
   let abriendo = false;
   async function abrir(disparador = null) {
     const dialogo = $("#importador");
-    if (!dialogo || !comun() || !texto() || !fotos() || !separador() || !almacen() || !window.GamaTallaInventario || !window.GamaTallaNovedades) {
+    if (!dialogo || !comun() || !texto() || !fotos() || !separador() || !almacen() || !window.GamaTallaInventario || !window.GamaTallaNovedades || !window.GamaTallaImportarChat || !window.GamaTallaExportacion || !window.GamaTallaZip) {
       panel()?.anunciar({ titulo: "El importador no se pudo cargar", texto: "Recarga la página.", tipo: "aviso" });
       return;
     }
@@ -5487,6 +5601,10 @@
       formaMuestra = await comun().capacidadForma();
       if (formaMuestra === false && lote) pintar();
     }
+    if (plazoServidor === null) {
+      plazoServidor = await comun().capacidadPlazo();
+      if (plazoServidor === false && lote) pintar();
+    }
   }
 
   function cerrar() {
@@ -5509,6 +5627,7 @@
     descartarReparto({ silencio: true });
     leyendoPdf?.controlador.abort();
     soltarUrlsPdf();
+    chat().soltar();
     const l = lote;
     for (const f of l?.fichas || []) for (const c of f.colores) {
       for (const x of c.fotos) { x.quitada = true; if (String(x.vistaPrevia || "").startsWith("blob:")) URL.revokeObjectURL(x.vistaPrevia); }
@@ -5542,8 +5661,9 @@
     const pegando = lote.pegado?.texto.trim() ? 1 : 0;
     const ajustes = ajustesPendientes(lote) ? 1 : 0;
     const importando = lote.pdf?.documentos?.length ? 1 : 0;
+    const revisandoChat = chat().pendientes(lote);
     const actualizando = novedades().pendientes(lote);
-    if (!sinGuardar && !porAsignar && !pegando && !ajustes && !importando && !actualizando) {
+    if (!sinGuardar && !porAsignar && !pegando && !ajustes && !importando && !revisandoChat && !actualizando) {
       // Nada pendiente. Un lote que ya está en el borrador local (p. ej. con sus fichas guardadas en
       // Supabase) se conserva en la lista: solo se borra con una acción expresa.
       if (almacenOk && meta(lote).existe) { cerrar(); soltarLote({ guardar: true }); return; }
@@ -5553,7 +5673,7 @@
     mensaje(""); // el pie solo muestra la pregunta: en pantallas bajas no quita sitio al contenido
     const pendientes = [sinGuardar ? (sinGuardar === 1 ? "una ficha sin guardar" : `${sinGuardar} fichas sin guardar`) : "",
       porAsignar ? (porAsignar === 1 ? "una imagen sin asignar" : `${porAsignar} imágenes sin asignar`) : "",
-      pegando ? "un pegado de varias publicaciones sin crear" : "", importando ? "una importación de catálogo PDF abierta" : "",
+      pegando ? "un pegado de varias publicaciones sin crear" : "", importando ? "una importación de catálogo PDF abierta" : "", revisandoChat ? "la revisión de un chat exportado" : "",
       ajustes && !sinGuardar ? "ajustes del lote elegidos" : "", actualizando ? "una actualización del catálogo por comprobar o anotar" : ""].filter(Boolean).join(" y ");
     $("#importador-salida-texto").textContent = almacenOk
       ? `Hay ${pendientes}. Puedes cerrar y seguir después (queda guardado como borrador en este navegador, no en Supabase) o descartarlo.`
@@ -5589,6 +5709,8 @@
     dialogo.addEventListener("input", alEscribir);
     // Etapa 23: Intro en los campos de «Novedades» (buscar, proveedor, precio) no envía el formulario del lote.
     dialogo.addEventListener("keydown", (e) => {
+      // Etapa 24: tampoco en los de la revisión del chat (número de publicación, fechas).
+      if (e.key === "Enter" && e.target.tagName === "INPUT" && e.target.closest("#imp-chat")) { e.preventDefault(); return; }
       if (e.key !== "Enter" || !e.target.dataset?.nov || !["text", "search"].includes(e.target.type)) return;
       e.preventDefault();
       if (lote && !guardando) novedades().alIntro(e.target);

@@ -1,4 +1,4 @@
-# Panel privado de Gama & Talla · etapas 15A, 15B, 16, 17, 18, 19, 20, 21, 22 y 23
+# Panel privado de Gama & Talla · etapas 15A, 15B, 16, 17, 18, 19, 20, 21, 22, 23 y 24
 
 Ingreso con correo y contraseña, tablero del catálogo, **gestión de la disponibilidad de las tallas**
 (15B), **administración del catálogo** (16): zapatillas, colores, precios, tallas y fotografías WebP,
@@ -618,6 +618,176 @@ e historial, sin fotos; aparte del respaldo de borradores, que no cambia de form
   recargarse para volver a guardar.
 - **De otro proyecto o usuario:** las relaciones entran **«por vincular»** (sin UUID) y el historial no se importa.
   Un borrador de otro proyecto o usuario llega sin destinos, operaciones ni relaciones pendientes.
+
+### Importar chat exportado (24)
+
+**«Importar chat exportado»**, junto a «Pegar varias publicaciones», prepara publicaciones a partir de una exportación de
+WhatsApp **con sus archivos**: se carga, se elige el periodo, se revisa qué foto va con qué descripción y **«Añadir al
+lote»** incorpora solo lo marcado. Después se sigue como siempre: «Guardar lote como oculto» crea y «Novedades y
+diferencias» actualiza. Todo se lee en este navegador; revisar no escribe en Supabase. Archivos: `exportacion-chat.js`
+(lógica), `leer-zip.js` (ZIP), `importar-chat.js` (pantalla). Sin dependencias, tablas ni migraciones.
+
+**Qué se puede elegir:** el ZIP exportado, la carpeta (donde el navegador lo permita) o, a la vez, el TXT y sus archivos.
+Si hay varios TXT con mensajes se pregunta cuál es el chat. En cualquier momento se pueden añadir más archivos.
+
+- **Mensajes:** encabezados de iPhone («[23/11/26, 5:26:35 p. m.] Nombre: …»), Android («23/11/26, 5:26 p. m. - Nombre:
+  …») y copiados, con marcas Unicode y espacios especiales. Manda un solo formato: una línea citada con otro es texto.
+  Se conservan los saltos y el mensaje original («Mensajes originales»). Los avisos de WhatsApp, los mensajes eliminados y
+  los saludos no son productos: quedan al final, a la vista, con «Tratarlo como una descripción».
+- **Fechas:** las escritas en cada mensaje; nunca la del archivo ni la de hoy. El orden día/mes se demuestra (un número
+  mayor que 12 o la fecha del nombre de los adjuntos); si no, hay que confirmarlo antes de añadir nada. La **zona
+  horaria** (Colombia, propuesta) solo sirve para reconocer el mismo mensaje en otra exportación. Con publicaciones de
+  ese chat ya en el lote, no se cambian.
+- **Periodo:** un día, un rango y, si hay varios, los remitentes. Un grupo que se sale del periodo (o cruza la medianoche)
+  lo dice y no se añade hasta elegir «Incluir también lo de fuera» o «Usar solo lo del periodo».
+- **Recuentos:** mensajes, fotografías, imágenes omitidas, publicaciones, modelos leídos y colores van por separado.
+
+**Archivos.** Cada referencia se busca por su **nombre exacto** (en cualquier carpeta y con otra normalización Unicode).
+El orden, la cercanía o el número de miniatura no prueban nada. Se distingue:
+
+- **Referenciado sin archivo**; **imagen omitida** (conserva su lugar y nunca recibe otra foto); **varios archivos con el
+  mismo nombre** (se elige; si son idénticos, hay una acción para todos); **no es una foto** (se mira su contenido);
+  **formato no admitido** (HEIC, GIF…); **sin referencia en el texto** y **rechazado** (por su ruta, cifrado, tamaño…).
+- **PDF:** «Llevar a «Importar catálogo PDF»», donde su papel se decide como siempre. Vídeos y otros: se listan, no se usan.
+
+**Grupos: lo exacto y lo propuesto.** Un mensaje con descripción y foto es una relación **exacta**. Varias fotos seguidas
+sin texto y después una descripción (en un mensaje o en la última foto) son una **propuesta**: no se usa hasta «Sí, van con
+esta descripción»; «No corresponden» deja cada cosa por su lado.
+
+- **Regla de proximidad** (`PROXIMIDAD` en `exportacion-chat.js`): mismo remitente, mensajes **seguidos** (nada en medio: ni
+  avisos, ni otro remitente, ni un vídeo), hasta 120 s entre fotos, 180 s de la última foto a la descripción, 10 minutos en
+  total y 20 fotos. Las omitidas cuentan como huecos en su lugar.
+- El mismo texto en varias fotos, o la misma marca, **no** une nada. Una foto con descripción propia la conserva.
+- **Varias fotos en un grupo:** hay que decidir cada una: *Otra foto del mismo color*, *Otro color de la misma zapatilla*,
+  *Otra zapatilla* o *No corresponde* (una a una, todas a la vez o las elegidas). La primera abre la zapatilla; «Poner
+  primera» la cambia. Entre publicaciones: *Otra zapatilla*, *Otro color…* u *Otras fotos del mismo color que la n.º…*.
+- **Correcciones:** elegir fotos o publicaciones y separar, mover, unir, excluir o clasificar varias a la vez; cambiar la
+  descripción por otra cercana. Ningún mensaje ni foto se pierde al corregir.
+- **Datos:** los lee el lector de siempre con el perfil del lote. Una descripción que cubre varios colores **propone** sus
+  tallas y su precio; la propia de un color conserva los suyos. Público y tallas no se deducen entre sí; «HUGO BOSS» sola
+  deja el modelo pendiente. Los importes «por caja» se muestran condicionados y ninguno se elige solo; si el único es
+  condicionado, el precio queda vacío y «Revisar». Lo corregido a mano no se pisa. Nada confirma disponibilidad ni agota.
+- **Solo zapatillas (24):** este flujo es para zapatillas. Lo identificado como otro artículo (bolsos como «TOTE DIOR»
+  o «TULA LV», relojes, ropa, perfumes…) **no está en ninguna vista ni se puede añadir**: queda en **«Excluidos (N)»**, al
+  final de la revisión, con su motivo y **«Es una zapatilla: restaurar»**. «Excluir: no es una zapatilla» (por
+  publicación o en bloque) lo manda allí. Lo dudoso («DIOR» a secas) queda en «Por revisar» y **no se añade** hasta
+  marcar «Clasificación: Calzado». La marca no decide nada. Las fotos sin descripción se clasifican con el texto
+  propuesto, sin confirmar la propuesta, y se dice («Según la descripción propuesta, todavía sin confirmar»). Las
+  palabras propias del chat están en `RE_OTROS_CHAT` (`exportacion-chat.js`); el clasificador del PDF no cambia.
+- **Vistas:** Calzado, Por revisar, Archivos o asociaciones pendientes y Todas (todas sin las excluidas). Es el
+  clasificador del PDF y, además: unas tallas numeradas sin EU ni palabra de calzado, con alguna menor de 34, quedan «Por
+  revisar» (prendas).
+
+**Seleccionar e incluir (24).** Cada publicación tiene **«Seleccionar»** (para gestionar en bloque: unir, eliminar,
+excluir…) e **«Incluir en el lote»** (preparada para incorporarse); solo el botón **«Añadir al lote (N)»** incorpora.
+Seleccionar nunca autoriza añadir. **«Añadir esta publicación al lote»** incorpora SOLO esa (con sus relaciones ya
+confirmadas), sin tocar las marcas ni las decisiones de las demás; si le falta algo, lo dice en ella.
+
+- **Barra en el pie del diálogo:** lo incluido y lo que está por decidir, «Ver la primera por decidir», «Seleccionar todo:
+  N publicaciones de esta vista» (también las que aún no se pintan por «Mostrar más»; respeta periodo, remitentes y vista,
+  y al cambiar de vista la selección se limita a lo que se ve), «Quitar selección», «Eliminar seleccionadas (N)»,
+  «Deshacer la eliminación» y «Añadir al lote (N)». Está fuera del área que se desplaza: no tapa nada ni se mueve.
+- **El lugar se conserva:** marcar, seleccionar, incluir, eliminar, excluir o añadir repinta la revisión y vuelve a poner
+  la publicación con la que se trabajaba (o una vecina, si desaparece) a la misma altura del área que se desplaza
+  (`#importador-cuerpo`; no la ventana). Añadir **no** lleva a las fichas: lo informa la barra y **«Ver en el lote»** es
+  la navegación expresa. El ajuste automático del navegador («scroll anchoring») se desactiva ahí para no compensar dos
+  veces; lo fijo arriba (lo seleccionado) reserva su altura como margen de desplazamiento.
+- **Eliminar de esta revisión:** por publicación o en bloque, sin cadenas de confirmación. No borra mensajes, archivos,
+  Storage ni productos, y lo ya añadido al lote **se queda en el lote** (se dice cuántas). Las decisiones de cada una se
+  conservan: **«Deshacer»** (hasta 10 eliminaciones) las devuelve tal cual. Se guarda en el borrador (`eliminados`,
+  `deshacer`). Una relación con una publicación eliminada se bloquea con su explicación.
+
+**Añadir al lote.** Nada viene marcado. «Incluir las de calzado sin dudas» solo marca las que no tienen nada por
+decidir ni fotos que falten (nunca las excluidas ni las dudosas).
+Se crean las fichas y colores en el lote abierto (nunca lo reemplaza) y las fotos se leen y optimizan de una en una.
+
+- **Sin duplicar:** cada color guarda de qué mensajes sale (`c.chat`); pulsar dos veces o recargar la exportación no repite.
+- **Detener, cerrar o recargar a mitad:** las que faltan quedan anotadas; la ficha **no se guarda** hasta «Completar en el
+  lote» o «Seguir sin esas fotos». La regla vale **también en «Novedades y diferencias»**: una publicación del chat con fotos
+  por añadir (o aún preparándose) no actualiza una zapatilla existente —no se sube ni se envía nada y la ficha no pasa a
+  «aplicada»—; la tarjeta lo dice y se desbloquea al completarlas o al elegir «Seguir sin esas fotos». Se comprueba en cada
+  momento (durante el proceso, tras detenerlo y al recuperar el borrador), porque sale de lo anotado en el color.
+- **Omitidas o sin archivo:** se puede añadir la publicación sin foto; cuando aparezca (otro archivo u otra exportación)
+  «Completar en el lote» la suma al mismo color.
+- **Máximo de fotos por color** (el compartido, `GamaTallaFotos.LIMITES.fotosPorColor`, 12): vale igual al añadir desde la
+  revisión y al «Completar en el lote». El espacio es **de cada color**: el máximo menos lo que ya tiene y menos lo que el chat
+  tiene reservado para entrar (lo ya encolado cuenta; no se cuenta dos veces). El botón ofrece solo lo que cabe, y un aviso dice
+  cuántas fotografías recuperables no caben. Antes de **insertar cada foto** el espacio se comprueba otra vez (el color pudo
+  llenarse mientras tanto). Las que no caben **no se añaden ni se descartan, y no crean otro color ni otra zapatilla**:
+  conservan su procedencia, siguen a la vista (nota del color y revisión del chat) y quedan *pendientes* (bloquean guardar y
+  actualizar, con «Seguir sin esas fotos» como salida) si ya lo estaban, o *anotadas* como omitidas (no bloquean) si llegaron
+  ahora. La salida es quitar fotos del color para hacerles lugar y volver a «Completar en el lote», o seguir sin ellas. Los
+  avisos no anuncian «fotos añadidas» si alguna quedó fuera. Al cambiar las fotos de un color (a mano, al optimizarse o al
+  quitarlas) la sección del chat se vuelve a pintar, y el botón refleja el espacio real.
+
+**Reimportaciones.** La identidad de un mensaje es la huella de su instante, remitente, texto y turno entre los iguales de
+ese instante: no depende del nombre o prefijo del archivo, la posición ni el ZIP, y es la misma con la foto que omitida.
+Otra fecha, precio o tallas es **otra publicación**, aunque repita la foto (se avisa). Se guarda en IndexedDB
+(`mensajes`, base en versión 3, aditiva; por proyecto y usuario; sin textos, teléfonos ni fotos) y se distingue:
+**recibida** (estaba en una exportación), **preparada** (en un lote que aún existe; solo se anota si el borrador se guardó) y
+**confirmada** (con el resultado comprobado de su operación). Una preparada en otro borrador, confirmada o posiblemente
+repetida se señala y pide «Añadirla de todas formas». Es **procedencia**, aparte de la memoria de reconocimiento (23): un
+mensaje no es un producto. Si una foto ya está en esa memoria, la revisión lo dice y se decide al comparar.
+
+**Borrador y respaldo.** Se guardan el TXT (una vez), la lista de archivos con su tamaño y huella, los grupos y las
+decisiones. **El ZIP y sus fotos no se guardan**: tras recargar hay que volver a elegir la exportación (el ZIP, la carpeta o los
+archivos) y se comprueba que cada foto sea la misma (tamaño y, al leerla, SHA-256); otra con el mismo nombre no se usa en
+silencio. Lo ya añadido al lote sí conserva sus fotos. El respaldo lleva el TXT (clase «chat»): **contiene los nombres y
+mensajes del chat**; un panel anterior a esta etapa no lee un respaldo que lo incluya. Las pestañas abiertas antes de
+actualizar deben recargarse.
+
+**Límites:** ZIP de hasta 1 GB y 20.000 archivos (4 GB declarados en total; una entrada de más de 1 MB no puede crecer más de
+200 veces); TXT de 12 MB y 50.000 mensajes; hasta 4.000 archivos en la revisión; fotos y PDF, los límites de siempre (15 MB y
+40 MB). El ZIP se lee por partes: índice y entradas de una en una, con comprobación de ruta, tamaño y CRC, y con **«Cancelar»**.
+Miniaturas bajo demanda (2 a la vez, 160 en memoria, las demás se liberan) y 30 publicaciones por tramo. Una miniatura vale solo
+para el archivo (la fuente) con que se hizo: al abrir **otra exportación** se liberan todas, se descartan las que estaban a medias
+(aunque terminen tarde) y se anula la comprobación de fotos en curso, porque sus archivos reutilizan los identificadores a1, a2…
+Al volver a elegir **la misma** exportación se conservan las decisiones, las fichas y las fotos ya añadidas, y las miniaturas se
+rehacen con los archivos recién elegidos. Descomprimir
+necesita `DecompressionStream` (Chrome y Edge 103, Firefox 113, Safari 16.4); sin él, se descomprime fuera y se elige la carpeta.
+
+### Un solo envío por ficha al guardar el lote (24)
+
+«Guardar lote como oculto» es un botón de tipo «submit»: su clic llama a `guardarLote()` y, si el botón sigue activo al
+terminar el clic, el formulario envía «submit», que también lo llama. Tras **recuperar un borrador** (recargar y
+«Continuar el borrador») las capacidades del servidor (forma de la muestra y duración) aún no se conocían, y
+`guardarLote()` las esperaba **antes** de marcarse como en curso: la segunda llamada entraba en paralelo y cada ficha
+salía dos veces (con la misma operación, o con otra que el servidor rechazaba con 409/422). Se comprobó con los
+eventos, las sondas de capacidad y la operación de cada envío; ocurría también en las entregas anteriores. Ahora el
+guardado se reserva antes de cualquier espera: el segundo disparo no hace nada (y el botón queda inactivo, así que ni
+siquiera hay «submit»). Sin la migración del plazo, una ficha que pide días no se guarda sin ellos: se dice antes.
+
+### Duración de la publicación (24)
+
+Cada zapatilla (completa, con sus colores) puede publicarse **«Sin vencimiento»** u **«Ocultar después de [N] días»** (N
+entero de 1 a 365; sin ceros, negativos, fracciones ni desbordamientos). Es independiente de la vigencia de las tallas.
+Módulo común: `plazo.js` (validación, hora del servidor, estado y campo). La regla la aplica el servidor (migración
+`20261126010000_plazo_publicacion`, ver `supabase/ESQUEMA.md`): funciona con el panel cerrado y el computador apagado.
+
+- **Dónde se elige:** en la ficha del editor («Publicación en la tienda»), en cada ficha nueva del importador y en
+  «Ajustes para varias fichas» («Sin cambiar», «Sin vencimiento» o días; solo las fichas elegidas, y las cambiadas a mano
+  se conservan). Nunca se aplica a productos existentes sin elegirlo (Novedades no la envía).
+- **Cuándo corre:** guardar (también oculta) no consume días. El plazo empieza cuando el servidor confirma la publicación,
+  con SU hora; cada día son 24 h. Reintentar la misma operación no lo reinicia ni lo extiende. Editar nombre, precio, fotos
+  o tallas, reimportar o actualizar el inventario no lo renuevan; cambiar la duración de una publicada tampoco mueve su
+  fecha límite (se avisa).
+- **Acción expresa:** «Iniciar un nuevo plazo ahora» (publicada) o «Volver a publicar con este plazo» (vencida), con la
+  duración elegida o «Sin vencimiento». Exige lo mismo que «Publicar» (público y un mismo color visible con foto y talla
+  activa); si falta algo, lo dice y no cambia nada (ni duración, ni fecha límite, ni versión, ni tallas). En la tarjeta, una vencida lleva «Volver a publicar…», que abre su ficha en esa
+  sección. Ocultar a mano es inmediato. Quitar la duración de una vencida no la republica.
+- **Presentación (hora de Colombia):** «Publicado en la tienda» + «Hasta el … · quedan …» o «Sin vencimiento.»;
+  «Oculto por vencimiento» + «Su publicación terminó el …»; una oculta con duración: «Al publicarla: N días…». El tablero
+  vuelve a leer el catálogo al llegar la fecha límite más próxima. «Con elementos ocultos» incluye las vencidas.
+- **Tienda:** `catalogo_publico` ya no las devuelve. Una pestaña abierta vuelve a consultar al llegar la fecha límite
+  (y al volver a ella); la caché y el modo consulta tampoco presentan como vigente lo vencido. La hora se mide con
+  `fn_hora_servidor` (desfase guardado con la caché). Un producto del carrito que deja de estar publicado se retira con
+  el aviso «ya no están publicados en la tienda: …» (antes decía «agotados» para todo); un fallo de red no toca el carrito.
+- **Sin la migración:** el panel lo detecta (columna inexistente) y bloquea el campo con el aviso; no presenta nada como
+  programado. Si se pidió una duración y el servidor no la guardó, se dice.
+- **Confirmar un guardado con duración:** la prueba es el registro leído tras confirmar la operación (también al comprobar
+  una respuesta perdida, cuya respuesta reconstruida no trae ninguna bandera). Se distingue: guardada; base sin la columna
+  (falta la migración); lectura fallida («No pudimos leer la zapatilla para comprobar la duración»: no se afirma nada ni
+  se bloquea el campo); y valor distinto del pedido (se dice cuál quedó). Nunca se repite la escritura para averiguarlo.
 
 ### Publicar u ocultar desde la tarjeta del modelo (22)
 
@@ -1297,3 +1467,38 @@ SITIO=http://127.0.0.1:8770 npx playwright test tests/etapa23 --workers=1
 - **`memoria.spec.js`**: destinos renombrados, desactivados, retirados e inexistentes; parecidas, contradictorias y
   con varios destinos; separación por proveedor, usuario y proyecto; corregir, olvidar, exportar e importar; relación
   pendiente; base en versión 1 y respaldos anteriores.
+
+Etapa 24: contra el **entorno aislado** (8770), con exportaciones y fotos ficticias generadas en la carpeta temporal:
+
+```bash
+SITIO=http://127.0.0.1:8770 npx playwright test tests/etapa24 --workers=1
+# Con la exportación real (no está en el repositorio): ZIP o carpeta. No añade ni guarda nada.
+GT_CHAT_REAL=<ruta> SITIO=http://127.0.0.1:8770 npx playwright test tests/etapa24/reales.spec.js --workers=1
+```
+
+- **`lector.spec.js`**: lógica sin sesión. Formatos, Unicode, varias líneas, omisiones, sistema, orden de fechas y zona; nombres de
+  archivo; grupos y sus cortes; clasificación; identidad de mensajes; ZIP (ZIP64, rutas, cifrado, tamaños y CRC falsos).
+- **`importar.spec.js`**: recuentos, archivos y PDF, periodo y medianoche, propuestas, vistas y colores, mismo texto, públicos,
+  precios condicionados, correcciones en bloque, nombres repetidos, TXT con archivos, carpeta, varios TXT, fechas ambiguas, detener
+  y continuar, celular.
+- **`borrador.spec.js`**: recargar y volver a elegir (también un archivo cambiado), omitida que se completa, guardar y reimportar con
+  la etapa 23, otro borrador, guardado local fallido sin subidas ni RPC, memoria fallida, respaldo, datos dañados, base 2 → 3 y
+  un ZIP de más de 130 MB.
+- **`correcciones.spec.js`**: dos exportaciones sucesivas con fotos distintas (las miniaturas son las de cada una), una miniatura
+  de la anterior que termina tarde (se descarta), reconectar la misma exportación (decisiones, fichas y fotos se conservan) y
+  actualizaciones de «Novedades y diferencias» con fotos del chat pendientes: bloqueo sin subidas ni RPC, completar y actualizar,
+  «Seguir sin esas fotos» y actualizar, y durante el proceso y tras recuperar el borrador.
+- **`revision-comoda.spec.js`**: ~200 publicaciones ficticias: el lugar se conserva al seleccionar, incluir y añadir (también
+  «Añadir esta publicación» con otras incluidas), sin aviso de cierre; «Seleccionar todo» de la vista (sin pintar), eliminar en
+  bloque y una sola, deshacer y recuperar el borrador; «Excluidos» (bolsos y reloj), lo dudoso, la propuesta sin confirmar,
+  restaurar y excluir; la barra en el pie a 1366, 390 y 360 px.
+- **`plazo.spec.js`**: editor (días validados, guardar oculta, publicar con la hora del servidor, editar sin renovar, nuevo
+  plazo con respuesta perdida y conflicto), tablero (vigente, sin vencimiento, vencida, volver a publicar, ocultar y repintar
+  al vencer), tienda contra el Supabase local (pestaña abierta, caché antigua, carrito), visitante sin permiso, panel sin la
+  migración e importador (ficha, ajustes, borrador y guardado oculto). Las reglas SQL: `supabase/pruebas/94_plazo_publicacion.sql`.
+- **`recuperar-guardado.spec.js`**: «Continuar el borrador» y «Guardar lote como oculto»: un clic (recuperando una o varias
+  veces), doble clic, respuesta perdida y fallo local después de crear: un envío por ficha, reintentos con la MISMA
+  operación y ninguna otra alta.
+- **`limite-fotos.spec.js`**: límite de fotos por color con «Completar en el lote» y al añadir desde la revisión: 11 fotos y tres
+  recuperables (solo cabe una; el reintento no duplica), galería llena con archivos pendientes (también tras recargar), espacio
+  independiente en dos colores, el espacio comprobado de nuevo al insertar y la reserva de lo que el color ya espera.

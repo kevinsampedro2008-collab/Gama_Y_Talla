@@ -353,7 +353,7 @@ test('base anterior (versión 1) y respaldo anterior: se abren sin perder nada',
   await abrirImportador(page);
   await expect(importador(page).locator('#imp-perfiles')).toContainText('Perfil Anterior', { useInnerText: false });
   const m = await memoria(page);
-  expect([m.version, m.asociaciones.length]).toEqual([2, 0]);
+  expect([m.version, m.asociaciones.length]).toEqual([3, 0]);
   // Un respaldo de la etapa 22: sin inventario, identidades ni relaciones pendientes.
   await ficha(page, 0).getByLabel(MENSAJE).fill('FILA RETRO P23 DAMA $100.000\nTallas 36 al 38');
   await expect(ficha(page, 0).getByRole('textbox', { name: /^Modelo/ })).toHaveValue('RETRO P23');

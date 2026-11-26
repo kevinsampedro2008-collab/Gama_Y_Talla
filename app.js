@@ -809,6 +809,8 @@ function normalizarProducto(bruto, indice) {
     nuevoIngreso: bruto.nuevoIngreso === true,
     // 16.3: «hombre», «dama» o "" (sin clasificar).
     publico: Object.hasOwn(PUBLICOS, bruto.publico) ? bruto.publico : "",
+    // 24: fecha límite de la publicación (ms) o null (sin vencimiento). La decide el servidor.
+    publicadoHasta: instanteValido(bruto.publicadoHasta),
     prueba: MODO_PRUEBA,
     referenciaRepetida: false,
     indice
@@ -1052,9 +1054,59 @@ async function traerCatalogoPublico(base) {
   throw new Error("El catálogo tiene más páginas de las previstas.");
 }
 
+/* ---------- Etapa 24: vencimiento de las publicaciones ----------
+   El servidor es la autoridad: catalogo_publico ya no devuelve una publicación vencida. Aquí solo se cubre lo que
+   está en pantalla o en la caché: se calcula la hora del servidor (desfase con este dispositivo, medido en cada
+   consulta) y, al llegar la fecha límite más próxima, se vuelve a consultar. Sin conexión, el catálogo guardado
+   tampoco presenta como vigente lo que ya venció. */
+const instanteValido = (valor) => {
+  if (typeof valor !== "string" || !valor) return null;
+  const ms = Date.parse(valor);
+  return Number.isFinite(ms) ? ms : null;
+};
+const horaServidor = () => Date.now() + (estado.desfaseServidor || 0);
+const publicacionVencida = (bruto, ahora) => {
+  const hasta = instanteValido(bruto?.publicadoHasta);
+  return hasta !== null && hasta <= ahora;
+};
+// Desfase entre la hora del servidor y la de este dispositivo. Si la base aún no tiene la función, se usa el reloj local.
+async function medirDesfase(base) {
+  try {
+    const url = new URL("/rest/v1/rpc/fn_hora_servidor", base.origin);
+    const inicio = Date.now();
+    const respuesta = await fetch(url.href, { method: "POST", cache: "no-store", credentials: "omit", headers: { ...cabecerasPublicas(), "Content-Type": "application/json" }, body: "{}" });
+    if (!respuesta.ok) return null;
+    const servidor = instanteValido(JSON.parse(await respuesta.text()));
+    if (servidor === null) return null;
+    return servidor - Math.round((inicio + Date.now()) / 2);
+  } catch { return null; }
+}
+let temporizadorVencimiento = 0;
+let proximoVencimiento = null;
+// Programa una nueva consulta al servidor para la fecha límite más próxima de lo que está a la vista.
+function programarVencimiento() {
+  clearTimeout(temporizadorVencimiento);
+  const ahora = horaServidor();
+  const proximas = estado.productos.map((producto) => producto.publicadoHasta).filter((hasta) => hasta !== null && hasta > ahora);
+  proximoVencimiento = proximas.length ? Math.min(...proximas) : null;
+  if (proximoVencimiento === null) return;
+  // setTimeout no admite más de ~24,8 días: se reprograma al llegar.
+  const espera = Math.min(proximoVencimiento - ahora + 250, 2 ** 31 - 1);
+  temporizadorVencimiento = setTimeout(alVencer, Math.max(0, espera));
+}
+async function alVencer() {
+  if (proximoVencimiento !== null && horaServidor() < proximoVencimiento) { programarVencimiento(); return; }
+  await refrescarCatalogo();
+  programarVencimiento();
+}
+// Una pestaña en segundo plano puede retrasar sus temporizadores: al volver se comprueba.
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible" && estado.catalogoListo && proximoVencimiento !== null && horaServidor() >= proximoVencimiento) alVencer();
+});
+
 function guardarCacheCatalogo(proyecto, productos) {
   try {
-    localStorage.setItem(CONFIG.claveCache, JSON.stringify({ formato: CONFIG.formatoCache, proyecto, fecha: Date.now(), productos }));
+    localStorage.setItem(CONFIG.claveCache, JSON.stringify({ formato: CONFIG.formatoCache, proyecto, fecha: Date.now(), desfase: estado.desfaseServidor || 0, productos }));
   } catch { /* sin espacio o sin permiso: no habrá respaldo en este navegador */ }
 }
 
@@ -1099,7 +1151,8 @@ async function leerFuente() {
   }
 
   try {
-    const productos = await traerCatalogoPublico(base);
+    const [productos, desfase] = await Promise.all([traerCatalogoPublico(base), medirDesfase(base)]);
+    if (desfase !== null) estado.desfaseServidor = desfase;
     guardarCacheCatalogo(base.origin, productos);
     return { texto: JSON.stringify(productos), respaldo: null, proyecto: base.origin, desde: Date.now() };
   } catch (error) {
@@ -1119,7 +1172,11 @@ function leerRespaldo(proyecto, motivo) {
   if (memoria && (!cache || (memoria.desde || 0) >= cache.fecha)) {
     return { texto: memoria.texto, respaldo: { motivo: "memoria", desde: memoria.desde }, proyecto, desde: memoria.desde };
   }
-  if (cache) return { texto: JSON.stringify(cache.productos), respaldo: { motivo: "cache", desde: cache.fecha }, proyecto, desde: cache.fecha };
+  if (cache) {
+    // Sin conexión, el desfase más reciente conocido es el de la caché (si en esta página no se midió otro).
+    if (!estado.desfaseServidor && Number.isFinite(cache.desfase)) estado.desfaseServidor = cache.desfase;
+    return { texto: JSON.stringify(cache.productos), respaldo: { motivo: "cache", desde: cache.fecha }, proyecto, desde: cache.fecha };
+  }
   return { texto: "[]", respaldo: { motivo, desde: null }, sinCatalogo: true };
 }
 
@@ -1140,11 +1197,16 @@ async function construirCatalogo(fuente, guias = null) {
   if (!Array.isArray(lista)) throw new Error("El JSON no contiene una lista de productos.");
   // Debe quedar puesto ANTES de normalizar: decide si alguna talla puede ser DISPONIBLE.
   modoRespaldoActivo = Boolean(fuente.respaldo);
-  const productos = lista.map((bruto, indice) => normalizarProducto(bruto, indice)).filter(Boolean);
+  // 24: una publicación vencida no se presenta, venga de la consulta, de la memoria o de la caché.
+  const ahora = horaServidor();
+  const vencidas = lista.filter((bruto) => publicacionVencida(bruto, ahora));
+  const vigentes = vencidas.length ? lista.filter((bruto) => !vencidas.includes(bruto)) : lista;
+  const productos = vigentes.map((bruto, indice) => normalizarProducto(bruto, indice)).filter(Boolean);
   modoRespaldoActivo = false;
   const conflictos = asignarClaves(productos);
   return {
     firma: fuente.texto,
+    vencidas: vencidas.map((bruto) => String(bruto.id)).sort().join("|"),
     respaldo: fuente.respaldo,
     proyecto: fuente.proyecto || null,
     desde: fuente.desde || null,
@@ -1156,7 +1218,9 @@ async function construirCatalogo(fuente, guias = null) {
 }
 
 function aplicarCatalogo(catalogo) {
-  const cambio = catalogo.firma !== estado.firmaDatos || Boolean(catalogo.respaldo) !== Boolean(estado.respaldo);
+  const cambio = catalogo.firma !== estado.firmaDatos || Boolean(catalogo.respaldo) !== Boolean(estado.respaldo)
+    || (catalogo.vencidas || "") !== (estado.vencidas || "");
+  estado.vencidas = catalogo.vencidas || "";
   estado.respaldo = catalogo.respaldo || null;
   estado.firmaDatos = catalogo.firma;
   estado.proyectoDatos = catalogo.proyecto;
@@ -1185,6 +1249,7 @@ async function cargarProductos() {
   mostrarCarga();
   try {
     aplicarCatalogo(await leerCatalogo());
+    programarVencimiento();
     prepararCarrito();
     construirFiltros();
     renderizarCatalogo();
@@ -1246,6 +1311,7 @@ function mostrarAvisoPrueba() {
 async function refrescarCatalogo() {
   try {
     const cambio = aplicarCatalogo(await leerCatalogo());
+    programarVencimiento();
     prepararCarrito();
     if (cambio) {
       construirFiltros();
@@ -3098,21 +3164,32 @@ function motivoRetiro(linea) {
   return null;
 }
 
+// Etapa 24: nombre de cada línea mientras se pudo resolver, para nombrarla si después deja de estar publicada.
+const nombresDeLineas = new Map();
 function validarCarrito(notificar = true, { guardar = true } = {}) {
   if (!estado.catalogoListo) return [];
   // Datos de respaldo: no sabemos lo suficiente para retirar nada.
   if (estado.respaldo) { actualizarInsignia(); if (carritoDialogo()?.open) renderizarCarrito(); return []; }
   const retirados = [];
+  const agotados = [];
+  const ausentes = [];
   const validas = estado.carrito.filter((linea) => {
-    if (!motivoRetiro(linea)) return true;
     const { producto, variante } = resolverLinea(linea);
-    retirados.push(producto ? `${nombreCompleto(producto)}${variante ? ` · ${variante.color}` : ""} (EU ${linea.talla})` : `${linea.producto} (EU ${linea.talla})`);
+    const clave = `${linea.producto}|${linea.variante}`;
+    if (producto) nombresDeLineas.set(clave, `${nombreCompleto(producto)}${variante ? ` · ${variante.color}` : ""}`);
+    const motivo = motivoRetiro(linea);
+    if (!motivo) return true;
+    const texto = `${producto ? nombresDeLineas.get(clave) : nombresDeLineas.get(clave) || linea.producto} (EU ${linea.talla})`;
+    retirados.push(texto);
+    (motivo === "agotada" ? agotados : ausentes).push(texto);
     return false;
   });
   if (retirados.length && guardar) {
     estado.carrito = validas;
     guardarCarrito();
-    const aviso = `Retiramos del carrito los productos que el proveedor confirmó como agotados: ${retirados.join(", ")}.`;
+    // Etapa 24: un producto que dejó de estar publicado (oculto o con su publicación vencida) no es un agotado.
+    const aviso = [agotados.length ? `Retiramos del carrito los productos que el proveedor confirmó como agotados: ${agotados.join(", ")}.` : "",
+      ausentes.length ? `Retiramos del carrito los productos que ya no están publicados en la tienda: ${ausentes.join(", ")}.` : ""].filter(Boolean).join(" ");
     // Si la validación es silenciosa (al refrescar en segundo plano), el aviso espera
     // a que se abra el carrito en lugar de perderse.
     if (notificar) notificarCarrito(aviso); else estado.avisoCarrito = aviso;
@@ -3146,6 +3223,7 @@ function agregarAlCarrito(claveProducto, idVariante, talla, cantidad = 1) {
     existente.precio = variante.precio;
   } else {
     estado.carrito.push({ producto: producto.clave, variante: variante.id, talla: String(talla), cantidad: final, precio: variante.precio });
+    nombresDeLineas.set(`${producto.clave}|${variante.id}`, `${nombreCompleto(producto)} · ${variante.color}`);
   }
   guardarCarrito();
   actualizarInsignia();

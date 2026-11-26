@@ -58,8 +58,12 @@
   let formaMuestra = null;       // null = aún no se sabe; true/false = el servidor la admite o no
   const FORMAS = [["circulo", "Círculo de color"], ["foto", "Foto de la zapatilla"]];
   const formaValida = (valor) => (valor === "foto" ? "foto" : "circulo");
+  // Etapa 24: duración de la publicación (migración 20261126010000). Sin ella el campo queda bloqueado y se avisa.
+  let plazoPublicacion = null;   // null = aún no se sabe; true/false = el servidor la admite o no
+  const P = () => window.GamaTallaPlazo;
+  const faltaPlazo = (error) => /dias_publicacion|publicado_hasta/.test(error?.message || "");
   const columnas = () => "id,codigo_interno,referencia_proveedor,nombre,marca,categoria,descripcion,segmento,destacado,nuevo_ingreso,activo,orden,version,ultima_operacion,retirado_en" +
-    (publicoYMuestras === false ? "" : ",publico") +
+    (publicoYMuestras === false ? "" : ",publico") + (plazoPublicacion === false ? "" : ",dias_publicacion,publicado_hasta") +
     `,variantes(id,codigo_variante,color,referencia_variante,precio,precio_anterior,activa,orden${publicoYMuestras === false ? "" : ",muestra_color"}${formaMuestra === false ? "" : ",forma_muestra"},fotos(id,ruta,orden,alt))`;
   const faltaColumnaNueva = (error) => String(error?.code) === "42703" || /publico|muestra_color/.test(error?.message || "");
   const faltaForma = (error) => /forma_muestra/.test(error?.message || "");
@@ -133,6 +137,8 @@
       modo: "crear", id: uuid(), codigo: "", version: null, activo: false, retirado: false,
       datos: { codigo_interno: "", publico: "", nombre: "", marca: "", categoria: "", referencia_proveedor: "", descripcion: "", segmento: "", destacado: false, nuevo_ingreso: false, orden: "0" },
       variantes: [variantePorDefecto(0)],
+      // Etapa 24: duración de la publicación (sin vencimiento por omisión) y lo guardado en el servidor.
+      plazo: { modo: "sin", dias: "" }, plazoGuardado: null, publicadoHasta: null, errorPlazo: "",
       operaciones: new Set(), pendiente: null, subidasSesion: new Set(), enGaleria: new Set(), firmaGuardada: "", sinUsar: null
     };
   }
@@ -166,6 +172,8 @@
           galeria: [...(v.fotos || [])].map((f) => f.ruta),
           entradaTalla: "", errorTalla: ""
         })),
+      plazo: P().desdeServidor(p.dias_publicacion), plazoGuardado: Number.isInteger(p.dias_publicacion) ? p.dias_publicacion : null,
+      publicadoHasta: typeof p.publicado_hasta === "string" ? p.publicado_hasta : null, errorPlazo: "",
       operaciones: anterior?.operaciones || new Set(), pendiente: null, subidasSesion: anterior?.subidasSesion || new Set(),
       // Archivos que estuvieron alguna vez en una galería guardada: nunca se borran solos (quedan en
       // «Archivos sin usar», que pide confirmación). Solo se limpian los subidos aquí y nunca guardados.
@@ -180,6 +188,10 @@
     const c = panel().cliente();
     try {
       let r = await c.from("productos").select(columnas()).eq("id", id).maybeSingle();
+      if (r.error && plazoPublicacion !== false && faltaPlazo(r.error)) {
+        plazoPublicacion = false;
+        r = await c.from("productos").select(columnas()).eq("id", id).maybeSingle();
+      }
       if (r.error && formaMuestra !== false && faltaForma(r.error)) {
         formaMuestra = false;
         r = await c.from("productos").select(columnas()).eq("id", id).maybeSingle();
@@ -190,6 +202,7 @@
       }
       if (r.error) return { error: r.error };
       if (!r.data) return { data: null };
+      if (plazoPublicacion === null && "dias_publicacion" in r.data) plazoPublicacion = true;
       const ids = (r.data.variantes || []).map((v) => v.id);
       let tallas = [];
       if (ids.length) {
@@ -233,10 +246,23 @@
         tallas: v.tallas.map((t) => (t.nueva ? { id: t.id, talla: t.talla, activa: t.activa }
           : { id: t.id, talla: t.talla, activa: t.activa, activa_original: t.activaGuardada })),
         fotos: v.fotos.filter((f) => f.ruta && (f.estado === "guardada" || f.estado === "subida")).map((f) => ({ ruta: f.ruta, alt: f.alt || null }))
-      }))
+      })),
+      ...plazoParaGuardar(e)
     };
   }
-  const firma = (e) => JSON.stringify(datosParaGuardar(e));
+  /* Etapa 24: «dias_publicacion» va solo si se pidió algo distinto de lo guardado (al crear, si no es «sin
+     vencimiento»). Nunca mueve la fecha límite de una publicación en curso: eso es «Iniciar un nuevo plazo». */
+  function plazoParaGuardar(e) {
+    if (plazoPublicacion === false || !e.plazo) return {};
+    const v = P().valorDe(e.plazo);
+    if (v.error || v.valor === undefined) return {};
+    if (e.modo === "crear") return v.valor === null ? {} : { dias_publicacion: v.valor };
+    return v.valor === e.plazoGuardado ? {} : { dias_publicacion: v.valor };
+  }
+  // La elección escrita cuenta como cambio aunque aún no sea válida (así «Guardar» la valida).
+  const firma = (e) => JSON.stringify([datosParaGuardar(e), e.plazo?.modo, e.plazo?.modo === "dias" ? String(e.plazo.dias).trim() : ""]);
+  // Cambios del formulario sin contar la duración: para iniciar un plazo nuevo no hace falta guardar antes.
+  const sucioSinPlazo = (e = ed) => Boolean(e) && (firma({ ...e, plazo: P().desdeServidor(e.plazoGuardado) }) !== e.firmaGuardada || fotosEnCurso(e));
   const fotosEnCurso = (e = ed) => e.variantes.some((v) => v.fotos.some((f) => !["guardada", "subida"].includes(f.estado)));
   const sucio = (e = ed) => Boolean(e) && (firma(e) !== e.firmaGuardada || fotosEnCurso(e));
 
@@ -254,6 +280,12 @@
     exigir(d.descripcion.trim().length <= LIM.descripcion, "ed-descripcion", "La descripción admite hasta 2000 caracteres.");
     exigir(/^-?[0-9]{1,6}$/.test(String(d.orden).trim() || "0"), "ed-orden", "El orden debe ser un número entero.");
     exigir(ed.variantes.length >= 1, "ed-agregar-color", "Agrega al menos un color.");
+    // Etapa 24: duración entera de 1 a 365 días.
+    if (plazoPublicacion !== false && ed.plazo?.modo === "dias") {
+      const v = P().validarDias(ed.plazo.dias);
+      ed.errorPlazo = v.error || "";
+      exigir(!v.error, "ed-plazo-eleccion-numero", v.error);
+    } else if (ed) ed.errorPlazo = "";
     // Códigos: los mismos límites que el servidor, y únicos (el servidor lo vuelve a comprobar).
     const otras = panel().productos().filter((p) => p.id !== ed.id);
     const codigoP = codigoLimpio(d.codigo_interno);
@@ -308,9 +340,11 @@
     $("#editor-codigo").textContent = ed.modo === "crear" ? "Sin código todavía: se asigna al guardar" : ed.codigo;
     $("#editor-titulo").textContent = ed.modo === "crear" ? "Nueva zapatilla" : (ed.datos.nombre.trim() || "Zapatilla sin nombre");
     const estado = $("#editor-estado");
-    estado.className = `editor-estado ${ed.retirado ? "es-retirado" : ed.activo ? "es-publicado" : "es-oculto"}`;
+    const vencida = ed.modo === "editar" && plazoEstado()?.clave === "vencida";
+    estado.className = `editor-estado ${ed.retirado ? "es-retirado" : ed.activo && !vencida ? "es-publicado" : "es-oculto"}`;
     estado.textContent = ed.modo === "crear" ? "Se guardará oculta en la tienda"
-      : ed.retirado ? "Retirada del catálogo (oculta; se conserva todo)" : ed.activo ? "Publicada en la tienda" : "Oculta en la tienda";
+      : ed.retirado ? "Retirada del catálogo (oculta; se conserva todo)" : vencida ? "Oculta por vencimiento" : ed.activo ? "Publicada en la tienda" : "Oculta en la tienda";
+    pintarPlazo();
     const acciones = $("#editor-acciones-estado");
     acciones.replaceChildren();
     if (ed.modo === "editar") {
@@ -493,7 +527,7 @@
     agregar.id = "ed-agregar-color";
     colores.append(hc, nota, lista, agregar);
 
-    cuerpo.replaceChildren(modelo, colores);
+    cuerpo.replaceChildren(modelo, pintarSeccionPlazo(), colores);
     if (ed.modo === "editar") cuerpo.append(pintarSinUsar());
     pintarCabecera();
   }
@@ -1041,6 +1075,49 @@
   }
 
   // ------------------------------------------------------------ abrir y cerrar
+  // ------------------------------------------------------------------ duración de la publicación (etapa 24)
+  const plazoEstado = () => (plazoPublicacion === false || !ed ? null
+    : P().presentar({ activo: ed.activo, retirado: ed.retirado, publicado_hasta: ed.publicadoHasta, dias_publicacion: ed.plazoGuardado }, { femenino: true }));
+  function pintarSeccionPlazo() {
+    const sec = nodo("section", "editor-seccion editor-plazo");
+    sec.id = "ed-plazo";
+    sec.setAttribute("aria-labelledby", "ed-plazo-titulo");
+    const h = nodo("h3", "editor-seccion-titulo", "Publicación en la tienda");
+    h.id = "ed-plazo-titulo";
+    h.tabIndex = -1;
+    const estado = nodo("p", "editor-plazo-estado");
+    estado.id = "ed-plazo-estado";
+    estado.setAttribute("role", "status");
+    const bloqueado = plazoPublicacion === false ? "Este servidor todavía no admite la duración de la publicación: falta aplicar la migración 20261126010000_plazo_publicacion. Nada queda programado; la zapatilla se publica y se oculta como siempre." : "";
+    const ayuda = ed.modo === "crear" || !ed.activo
+      ? `${ed.modo === "crear" ? "Se guarda oculta" : "Está oculta"}: el plazo no empieza hasta que la publiques. Cada día son 24 horas desde que el servidor confirma la publicación. Guardar cambios no lo renueva.`
+      : "El plazo empieza cuando el servidor confirma la publicación; cada día son 24 horas. Guardar cambios (nombre, precios, fotos o tallas) no lo renueva: para empezar uno nuevo usa el botón de abajo.";
+    const campoPlazo = P().campo({ nodo, id: "ed-plazo-eleccion", clave: "ed", eleccion: ed.plazo, error: ed.errorPlazo, ayuda, bloqueado });
+    const acciones = nodo("div", "editor-plazo-acciones");
+    acciones.id = "ed-plazo-acciones";
+    sec.append(h, estado, campoPlazo, acciones);
+    return sec;
+  }
+  // Estado y acción del plazo (sin volver a pintar el campo, que puede tener el foco).
+  function pintarPlazo() {
+    const estado = document.getElementById("ed-plazo-estado");
+    const acciones = document.getElementById("ed-plazo-acciones");
+    if (!estado || !acciones || !ed) return;
+    const e = plazoEstado();
+    estado.textContent = !e ? "" : ed.modo === "crear" ? "Todavía no está publicada: el plazo no corre." : [e.estado, e.detalle].filter(Boolean).join(". ").replace(/\.\./g, ".");
+    acciones.replaceChildren();
+    if (!e || ed.modo !== "editar" || ed.retirado || !ed.activo) return;
+    const vencida = e.clave === "vencida";
+    const b = boton(vencida ? "Volver a publicar con este plazo" : "Iniciar un nuevo plazo ahora", "plazo-nuevo", vencida ? "boton boton-principal boton-compacto" : "boton boton-secundario boton-compacto");
+    b.id = "ed-plazo-nuevo";
+    b.setAttribute("aria-describedby", "ed-plazo-explica");
+    const explica = nodo("p", "campo-ayuda", vencida
+      ? "Vuelve a mostrarla en la tienda con la duración elegida arriba (o sin vencimiento), contando desde que el servidor lo confirme."
+      : "Empieza un plazo nuevo desde que el servidor lo confirme, con la duración elegida arriba: la fecha límite actual se reemplaza.");
+    explica.id = "ed-plazo-explica";
+    acciones.append(b, explica);
+  }
+
   async function abrir(productoId, desdeBorrador = false, disparador = null) {
     if (ed || enCurso) return;
     const dialogo = $("#editor");
@@ -1066,6 +1143,12 @@
     } else {
       ed = estadoNuevo();
       ed.firmaGuardada = firma(ed);
+      if (plazoPublicacion === null) {
+        panel().cliente().from("productos").select("dias_publicacion").limit(1).then((r) => {
+          if (r.error && faltaPlazo(r.error)) { plazoPublicacion = false; if (ed?.modo === "crear") { ed.plazo = { modo: "sin", dias: "" }; ed.firmaGuardada = firma(ed); pintarTodo(); } }
+          else if (!r.error) plazoPublicacion = true;
+        }, () => {});
+      }
     }
     error("");
     resultado("");
@@ -1073,7 +1156,11 @@
     $("#editor-botones").hidden = false;
     pintarTodo();
     if (!dialogo.open) { bloquearFondo(); dialogo.showModal(); }
-    $("#editor-titulo").focus();
+    if (disparador?.dataset?.enfocar === "plazo") {
+      const h = document.getElementById("ed-plazo-titulo");
+      h?.scrollIntoView({ block: "start" });
+      h?.focus({ preventScroll: true });
+    } else $("#editor-titulo").focus();
     if (codigosEditables === null) comprobarCodigosEditables().then(aplicarCapacidadCodigos);
     if (formaMuestra === null) comprobarFormaMuestra().then(aplicarCapacidadForma);
     else if (formaMuestra === false) aplicarCapacidadForma();
@@ -1181,6 +1268,8 @@
       : null;
     ed.pendiente.formas = datos.variantes.some((v) => v.forma_muestra === "foto")
       ? Object.fromEntries(datos.variantes.map((v) => [v.id, v.forma_muestra])) : null;
+    // Etapa 24: la duración pedida, para comprobar que el servidor la guardó de verdad.
+    ed.pendiente.plazo = "dias_publicacion" in datos ? { dias: datos.dias_publicacion } : null;
     ed.operaciones.add(ed.pendiente.operacion);
     const op = ed.pendiente;
 
@@ -1301,6 +1390,15 @@
     return (producto.variantes || []).some((v) => v.id in pedidos.muestras && (v.muestra_color ?? null) !== pedidos.muestras[v.id]);
   }
 
+  // Estado de la duración pedida tras confirmar un guardado (ver confirmarGuardado). null = no se pidió ninguna.
+  function estadoPlazoGuardado(pedido, respuesta, leido) {
+    if (!pedido) return null;
+    if (leido?.error || !leido?.data) return "sin-verificar";
+    if (!("dias_publicacion" in leido.data)) return plazoPublicacion === false ? "sin-migracion" : "sin-verificar";
+    // Con la columna presente, una respuesta directa SIN la bandera viene de una función anterior a la migración.
+    if (respuesta && "estado" in respuesta && !respuesta.reconstruida && respuesta.plazo_publicacion !== true && (leido.data.dias_publicacion ?? null) !== pedido.dias) return "sin-migracion";
+    return (leido.data.dias_publicacion ?? null) === pedido.dias ? "guardada" : "distinta";
+  }
   async function confirmarGuardado(respuesta, op, comprobado = false) {
     const publicarDespues = op.publicar;
     ed.pendiente = null;
@@ -1317,9 +1415,21 @@
     const extrasSinGuardar = extrasSinAplicar(op.extras, leido.data);
     if (extrasSinGuardar) publicoYMuestras = false;
     if (respuesta?.forma_muestra === true) formaMuestra = true;
+    if (respuesta?.plazo_publicacion === true) plazoPublicacion = true;
     // Se pidió «foto» y el servidor no la guardó (esquema anterior): se dice, no se presenta como hecho.
     const formasSinGuardar = Boolean(op.formas) && (leido.data?.variantes || []).some((v) => op.formas[v.id] === "foto" && v.forma_muestra !== "foto");
     if (formasSinGuardar) formaMuestra = false;
+    /* Etapa 24: ¿quedó guardada la duración pedida? La prueba es el registro leído tras confirmar la operación (la
+       bandera «plazo_publicacion» solo viene en la respuesta directa; una respuesta reconstruida al comprobar no la trae):
+       - «guardada»: la lectura trae la columna con el valor pedido.
+       - «sin-migracion»: la base de verdad no tiene la columna (la lectura la detectó al pedirla).
+       - «sin-verificar»: no se pudo leer el registro: no se afirma nada ni se cambia lo que se sabe del servidor.
+       - «distinta»: la columna existe con otro valor (otra edición la cambió después): se dice cuál quedó. */
+    const plazo = estadoPlazoGuardado(op.plazo, respuesta, leido);
+    if (plazo === "sin-migracion") plazoPublicacion = false;
+    else if (plazo === "guardada" || plazo === "distinta") plazoPublicacion = true;
+    const plazoSinGuardar = plazo === "sin-migracion";
+    const vigente = plazo === "guardada" && leido.data?.activo && typeof leido.data?.publicado_hasta === "string";
     if (leido.data) {
       const anterior = ed;
       ed = estadoDesdeServidor(leido.data, leido.tallas, anterior);
@@ -1346,9 +1456,15 @@
     const avisoForma = formasSinGuardar
       ? " Atención: cómo se muestra cada color no se guardó. Este servidor todavía no lo admite (falta aplicar la migración 20261117010000); la tienda usa el círculo. Lo demás sí se guardó."
       : "";
+    const leidaDias = leido.data?.dias_publicacion ?? null;
+    const avisoPlazo = plazoSinGuardar
+      ? " Atención: la duración de la publicación no se guardó. Este servidor todavía no la admite (falta aplicar la migración 20261126010000): no quedó ningún vencimiento programado. Lo demás sí se guardó."
+      : plazo === "sin-verificar" ? " No pudimos leer la zapatilla para comprobar la duración de su publicación: vuelve a abrirla para verla (el guardado sí se confirmó)."
+      : plazo === "distinta" ? ` Atención: la duración que quedó guardada es «${P().textoDuracion(leidaDias)}», no la que pediste («${P().textoDuracion(op.plazo.dias)}»): otra edición pudo cambiarla. Revísala y vuelve a guardar si hace falta.`
+      : vigente ? " La fecha límite de la publicación en curso no cambió: la nueva duración cuenta al iniciar un nuevo plazo o al volver a publicarla." : "";
     const conservadas = (Array.isArray(respuesta?.tallas_conservadas) ? respuesta.tallas_conservadas : [])
       .map((t) => `La talla ${t.talla} de «${t.color}» cambió en otro lugar mientras editabas (se ${t.activa ? "reactivó" : "desactivó"}) y se conservó ese cambio.`);
-    const base = [comprobado ? "Guardado (comprobado con el identificador de esta operación)." : respuesta?.estado === "ya_aplicada" ? "Ese guardado ya se había aplicado; no se repitió." : "Guardado.", ...conservadas].join(" ") + avisoCodigos + avisoExtras + avisoForma;
+    const base = [comprobado ? "Guardado (comprobado con el identificador de esta operación)." : respuesta?.estado === "ya_aplicada" ? "Ese guardado ya se había aplicado; no se repitió." : "Guardado.", ...conservadas].join(" ") + avisoCodigos + avisoExtras + avisoForma + avisoPlazo;
     if (publicarDespues && !ed.activo) {
       limpiarQuitadas(ed);
       resultado(`${base} Publicando…`, [], "ok");
@@ -1356,7 +1472,7 @@
       await cambiarEstado("publicar", { trasGuardar: base });
       return;
     }
-    resultado(`${base} ${ed.activo ? "Los cambios ya se ven en la tienda." : "La zapatilla sigue oculta en la tienda."}`, [], avisoCodigos || avisoExtras || avisoForma ? "aviso" : "ok");
+    resultado(`${base} ${ed.activo ? "Los cambios ya se ven en la tienda." : "La zapatilla sigue oculta en la tienda."}`, [], avisoCodigos || avisoExtras || avisoForma || (op.plazo && plazo !== "guardada") ? "aviso" : "ok");
     anunciarLimpieza(ed);
   }
   // Tras confirmar el guardado: borra lo subido y quitado antes de guardarlo, y lo añade al resultado.
@@ -1373,8 +1489,11 @@
     if (!ed?.pendiente) return;
     const op = ed.pendiente;
     let r;
+    const leer = () => panel().cliente().from("productos").select(`id,version,ultima_operacion,activo,retirado_en${plazoPublicacion === false ? "" : ",dias_publicacion,publicado_hasta"}`).eq("id", ed.id).maybeSingle();
     try {
-      r = await panel().cliente().from("productos").select("id,version,ultima_operacion,activo,retirado_en").eq("id", ed.id).maybeSingle();
+      r = await leer();
+      // Una base sin la migración del plazo no es una lectura fallida: se vuelve a leer sin esas columnas.
+      if (r.error && plazoPublicacion !== false && faltaPlazo(r.error)) { plazoPublicacion = false; r = await leer(); }
     } catch { r = { error: { status: 0 } }; }
     if (!ed) return;
     const acciones = [
@@ -1388,8 +1507,8 @@
     }
     const actual = r.data;
     if (actual && actual.ultima_operacion === op.operacion) {
-      if (op.tipo === "guardar") await confirmarGuardado({ version: actual.version, estado: "aplicada" }, op, true);
-      else confirmarEstado({ version: actual.version, activo: actual.activo, retirado: Boolean(actual.retirado_en) }, op, true);
+      if (op.tipo === "guardar") await confirmarGuardado({ version: actual.version, estado: "aplicada", reconstruida: true }, op, true);
+      else confirmarEstado({ version: actual.version, activo: actual.activo, retirado: Boolean(actual.retirado_en), publicado_hasta: actual.publicado_hasta, dias_publicacion: actual.dias_publicacion }, op, true);
       return;
     }
     if (!actual) {
@@ -1437,13 +1556,22 @@
     if (!ed || enCurso || ed.modo !== "editar") return;
     if (!reintento || !ed.pendiente || ed.pendiente.tipo !== "estado" || ed.pendiente.accion !== accion) {
       if (ed.pendiente) { resultado("Hay una operación sin confirmar. Comprueba primero su resultado.", [{ texto: "Comprobar el resultado", accion: "comprobar", principal: true }], "aviso"); return; }
-      ed.pendiente = { tipo: "estado", accion, operacion: uuid(), version: ed.version };
+      let dias;
+      if (accion === "plazo") {
+        if (plazoPublicacion === false) { resultado("Este servidor todavía no admite la duración de la publicación (falta la migración 20261126010000). No se programó nada.", [], "aviso"); return; }
+        // Con otros cambios sin guardar, la versión cambiaría por debajo de ellos: primero se guardan.
+        if (sucioSinPlazo()) { resultado("Guarda primero los demás cambios del formulario; después inicia el nuevo plazo.", [], "aviso"); return; }
+        const v = P().valorDe(ed.plazo);
+        if (v.error) { ed.errorPlazo = v.error; pintarTodo(); document.getElementById("ed-plazo-eleccion-numero")?.focus(); resultado(v.error, [], "aviso"); return; }
+        dias = v.valor;
+      }
+      ed.pendiente = { tipo: "estado", accion, operacion: uuid(), version: ed.version, dias };
     }
     const op = ed.pendiente;
     ed.operaciones.add(op.operacion);
     enCurso = true;
     pintarBotones();
-    const textos = { publicar: "Publicando…", ocultar: "Ocultando…", retirar: "Retirando…", restaurar: "Restaurando…" };
+    const textos = { publicar: "Publicando…", ocultar: "Ocultando…", retirar: "Retirando…", restaurar: "Restaurando…", plazo: "Iniciando el nuevo plazo…" };
     resultado(`${trasGuardar ? `${trasGuardar} ` : ""}${textos[accion]}`);
     try {
       const acceso = await panel().comprobarAcceso();
@@ -1457,7 +1585,9 @@
       }
       let r;
       try {
-        r = await panel().cliente().rpc("fn_admin_estado_producto", { p_id: ed.id, p_accion: accion, p_version: op.version, p_operacion: op.operacion });
+        r = accion === "plazo"
+          ? await panel().cliente().rpc("fn_admin_plazo_producto", { p_id: ed.id, p_dias: op.dias, p_version: op.version, p_operacion: op.operacion })
+          : await panel().cliente().rpc("fn_admin_estado_producto", { p_id: ed.id, p_accion: accion, p_version: op.version, p_operacion: op.operacion });
       } catch { r = { error: { status: 0 } }; }
       if (!ed) return;
       if (!r.error) { confirmarEstado(r.data, op, false, trasGuardar); return; }
@@ -1469,7 +1599,7 @@
         return;
       }
       if (tipo === "datos") {
-        resultado(`${trasGuardar ? `${trasGuardar} ` : ""}${r.error.message || "No se pudo completar la acción."}${accion === "publicar" ? " La zapatilla sigue oculta." : ""}`, [], "aviso");
+        resultado(`${trasGuardar ? `${trasGuardar} ` : ""}${r.error.message || "No se pudo completar la acción."}${accion === "publicar" ? " La zapatilla sigue oculta." : accion === "plazo" ? " El plazo no cambió." : ""}`, [], "aviso");
         return;
       }
       if (tipo === "sin-sesion" || tipo === "sin-permiso") { enCurso = false; await panel().aplicarAcceso(await panel().comprobarAcceso()); return; }
@@ -1485,9 +1615,23 @@
     ed.version = respuesta.version;
     ed.activo = Boolean(respuesta.activo);
     ed.retirado = Boolean(respuesta.retirado);
-    pintarCabecera();
+    // Etapa 24: el servidor devuelve la fecha límite que fijó (o la que ya tenía) y la duración.
+    if (plazoPublicacion !== false && respuesta && "publicado_hasta" in respuesta) {
+      plazoPublicacion = true;
+      ed.publicadoHasta = typeof respuesta.publicado_hasta === "string" ? respuesta.publicado_hasta : null;
+      if ("dias_publicacion" in respuesta) {
+        const otros = sucioSinPlazo();
+        ed.plazoGuardado = Number.isInteger(respuesta.dias_publicacion) ? respuesta.dias_publicacion : null;
+        if (op.accion === "plazo") ed.plazo = P().desdeServidor(ed.plazoGuardado);
+        if (!otros) ed.firmaGuardada = firma({ ...ed, plazo: P().desdeServidor(ed.plazoGuardado) });
+      }
+    }
+    if (op.accion === "plazo") pintarTodo(); else pintarCabecera();
     panel().recargar();
-    const hecho = { publicar: "Publicada: ya se ve en la tienda.", ocultar: "Oculta: ya no se ve en la tienda.", retirar: "Retirada del catálogo. Se conserva todo y puedes restaurarla.", restaurar: "Restaurada: sigue oculta hasta que la publiques." }[op.accion];
+    const hasta = P().instante(ed.publicadoHasta);
+    const plazoTexto = hasta !== null ? ` Se verá hasta el ${P().formatoFecha(hasta)}.` : " Sin vencimiento.";
+    const hecho = { publicar: `Publicada: ya se ve en la tienda.${plazoPublicacion ? plazoTexto : ""}`, ocultar: "Oculta: ya no se ve en la tienda.", retirar: "Retirada del catálogo. Se conserva todo y puedes restaurarla.", restaurar: "Restaurada: sigue oculta hasta que la publiques.",
+      plazo: `Nuevo plazo iniciado: se ve en la tienda.${plazoTexto} Sus tallas, fotos y disponibilidad no cambiaron.` }[op.accion];
     const prefijo = comprobado ? "Comprobado con el identificador de esta operación. " : respuesta.estado === "ya_aplicada" ? "Esa acción ya se había aplicado; no se repitió. " : "";
     resultado(`${trasGuardar ? `${trasGuardar} ` : ""}${prefijo}${hecho}`, [], "ok");
   }
@@ -1787,6 +1931,7 @@
       case "reintentar": reintentar(); break;
       case "recargar-actual": recargarActual(); break;
       case "estado": cambiarEstado(objetivo.dataset.estado); break;
+      case "plazo-nuevo": cambiarEstado("plazo"); break;
       case "pedir-retiro":
         resultado("¿Retirar esta zapatilla del catálogo? Deja de verse en la tienda y se conservan sus colores, tallas, fotos e historial. Podrás restaurarla.",
           [{ texto: "No, mantenerla", accion: "cancelar-retiro" }, { texto: "Sí, retirarla", accion: "estado", principal: true, datos: { estado: "retirar" } }], "aviso");
@@ -1876,6 +2021,17 @@
   function alEscribir(e) {
     if (!ed) return;
     const n = e.target;
+    if (n.dataset.plazoModo === "ed" || n.dataset.plazoDias === "ed") {
+      if (n.dataset.plazoModo) { if (!n.checked) return; ed.plazo = { ...ed.plazo, modo: n.value }; }
+      else {
+        ed.plazo = { modo: "dias", dias: n.value };
+        const r = document.getElementById("ed-plazo-eleccion-dias");
+        if (r && !r.checked) r.checked = true;
+      }
+      if (ed.errorPlazo) { ed.errorPlazo = ""; n.removeAttribute("aria-invalid"); document.getElementById("ed-plazo-eleccion-error")?.remove(); }
+      pintarBotones();
+      return;
+    }
     if (n.dataset.campo) {
       if (n.type === "radio" && !n.checked) return;
       ed.datos[n.dataset.campo] = n.type === "checkbox" ? n.checked : n.value;
@@ -1985,7 +2141,17 @@
         return datos;
       },
       capacidadForma: async () => { await comprobarFormaMuestra(); return formaMuestra; },
-      capacidadPublico: async () => { await comprobarPublicoYMuestras(); return publicoYMuestras; }
+      capacidadPublico: async () => { await comprobarPublicoYMuestras(); return publicoYMuestras; },
+      // Etapa 24: ¿el servidor guarda la duración de la publicación? (migración 20261126010000)
+      capacidadPlazo: async () => {
+        if (plazoPublicacion !== null) return plazoPublicacion;
+        try {
+          const r = await panel().cliente().from("productos").select("dias_publicacion").limit(1);
+          if (r.error && faltaPlazo(r.error)) plazoPublicacion = false;
+          else if (!r.error) plazoPublicacion = true;
+        } catch { /* sin red: se vuelve a preguntar después */ }
+        return plazoPublicacion;
+      }
     })
   });
   document.addEventListener("DOMContentLoaded", preparar);

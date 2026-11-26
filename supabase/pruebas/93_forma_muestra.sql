@@ -137,10 +137,11 @@ begin
     jsonb_array_length(v -> 1 -> 'imagenes') = 0);
   select variantes into v from public.catalogo_publico where upper(nombre) = 'ANTIGUA 93';
   perform pg_temp.exigir('C3 el registro antiguo entrega «circulo»', v -> 0 ->> 'forma' = 'circulo', coalesce(v::text, 'sin fila'));
+  -- 24: publicadoHasta se añade al final (20261126010000); las anteriores no cambian.
   perform pg_temp.exigir('C4 las columnas de la vista no cambiaron',
     (select string_agg(column_name, ',' order by ordinal_position) from information_schema.columns
       where table_schema = 'public' and table_name = 'catalogo_publico')
-    = 'id,codigoInterno,referencia,nombre,marca,categoria,descripcion,segmento,destacado,nuevoIngreso,orden,variantes,publico');
+    = 'id,codigoInterno,referencia,nombre,marca,categoria,descripcion,segmento,destacado,nuevoIngreso,orden,variantes,publico,publicadoHasta');
 end;
 $$;
 reset role;

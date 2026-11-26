@@ -26,12 +26,17 @@
  *  - «asociaciones»: relaciones confirmadas entre una fotografía de origen (su huella) y un color del
  *    catálogo (UUID). «historial»: lo último revisado y lo realmente aplicado de cada color.
  *  - Las mismas reglas: por proyecto y usuario, solo en este navegador, sin fotos ni PDF.
+ *
+ * Etapa 24 · Exportaciones de WhatsApp (versión 3 de la base; se AÑADE «mensajes»)
+ *  - «mensajes»: procedencia de cada publicación recibida en una exportación (su huella, en qué lote se preparó y qué
+ *    resultado se confirmó). Sin textos, teléfonos ni fotos. Es aparte de las asociaciones: un mensaje no es un color.
+ *  - Clase «chat» en «fotos»: el TXT de la revisión en curso, una sola vez. El ZIP y sus imágenes no se guardan.
  */
 (() => {
   "use strict";
 
   const BASE = "gama-talla-panel";
-  const VERSION_BASE = 2; // 2 (etapa 23): se AÑADEN proveedores, asociaciones e historial
+  const VERSION_BASE = 3; // 2 (etapa 23): se AÑADEN proveedores, asociaciones e historial; 3 (etapa 24): mensajes
   const HISTORIAL_POR_COLOR = 20; // registros que se conservan de cada color y proveedor
   const FORMATO = "gama-talla/borrador-importador";
   const VERSION = 1;
@@ -40,6 +45,7 @@
   // Etapa 21: imagen de TRABAJO extraída de un catálogo PDF (clase «pdf»). No es una foto final: puede ser
   // WebP o JPEG y pesar más de 1 MiB; al añadirla al lote, fotos.js la prepara como cualquier original.
   const BYTES_PDF_MAX = 15 * 1024 * 1024;
+  const BYTES_CHAT_MAX = 12 * 1024 * 1024;      // etapa 24: TXT de una exportación (clase «chat»)
   const RESPALDO_MAX = 400 * 1024 * 1024;       // archivo de respaldo
   const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -66,7 +72,7 @@
         if (!db.objectStoreNames.contains("perfiles")) db.createObjectStore("perfiles", { keyPath: "clave" }).createIndex("ambito", "ambito");
         if (!db.objectStoreNames.contains("borradores")) db.createObjectStore("borradores", { keyPath: "clave" }).createIndex("ambito", "ambito");
         if (!db.objectStoreNames.contains("fotos")) db.createObjectStore("fotos", { keyPath: "clave" }).createIndex("borrador", "borrador");
-        for (const nombre of MEMORIA) {
+        for (const nombre of [...MEMORIA, "mensajes"]) {
           if (!db.objectStoreNames.contains(nombre)) db.createObjectStore(nombre, { keyPath: "clave" }).createIndex("ambito", "ambito");
         }
       };
@@ -248,6 +254,24 @@
     });
   }
 
+  // ------------------------------------------------------------------ procedencia de las exportaciones (etapa 24)
+  async function leerMensajes(ambito) {
+    return transaccion(["mensajes"], "readonly", async (tx) => (await pedir(tx.objectStore("mensajes").index("ambito").getAll(IDBKeyRange.only(ambito)))).map((f) => f.dato));
+  }
+  /* En UNA transacción (todo o nada). Las claves son deterministas (la identidad del mensaje): repetir la misma
+     escritura no duplica. fusionar(previo, nuevo) une lo que ya se sabía. */
+  async function guardarMensajes(ambito, lista, { fusionar = (previo, nuevo) => nuevo } = {}) {
+    return transaccion(["mensajes"], "readwrite", async (tx) => {
+      const almacen = tx.objectStore("mensajes");
+      for (const m of lista) {
+        const clave = claveDe(ambito, m.id);
+        const previo = await pedir(almacen.get(clave));
+        almacen.put({ clave, ambito, dato: JSON.parse(JSON.stringify(fusionar(previo?.dato || null, m))) });
+      }
+      return true;
+    });
+  }
+
   // Estimación del navegador (no es una cuota fija: cada navegador decide). null si no la da.
   async function estimar() {
     try {
@@ -306,12 +330,18 @@
     const fotos = [];
     const vistas = new Set();
     for (const [i, f] of datos.fotos.entries()) {
-      if (!f || !UUID.test(String(f.ref)) || vistas.has(f.ref) || !["final", "original", "pdf"].includes(f.clase) || typeof f.base64 !== "string") throw new ErrorRespaldo(`La foto ${i + 1} del respaldo no es válida.`);
+      if (!f || !UUID.test(String(f.ref)) || vistas.has(f.ref) || !["final", "original", "pdf", "chat"].includes(f.clase) || typeof f.base64 !== "string") throw new ErrorRespaldo(`La foto ${i + 1} del respaldo no es válida.`);
       vistas.add(f.ref);
       let bytes;
       try { bytes = deBase64(f.base64); } catch { throw new ErrorRespaldo(`La foto ${i + 1} del respaldo está dañada.`); }
-      const maximo = { final: BYTES_FINAL_MAX, original: BYTES_ORIGINAL_MAX, pdf: BYTES_PDF_MAX }[f.clase];
+      const maximo = { final: BYTES_FINAL_MAX, original: BYTES_ORIGINAL_MAX, pdf: BYTES_PDF_MAX, chat: BYTES_CHAT_MAX }[f.clase];
       if (!bytes.length || bytes.length > maximo) throw new ErrorRespaldo(`La foto ${i + 1} del respaldo está vacía o es demasiado grande.`);
+      // Etapa 24: el TXT de una exportación de WhatsApp. Es texto: nunca una imagen ni un binario.
+      if (f.clase === "chat") {
+        if (bytes.includes(0)) throw new ErrorRespaldo(`El texto del chat (elemento ${i + 1} del respaldo) no es válido.`);
+        fotos.push({ ref: f.ref, clase: "chat", nombre: String(f.nombre || "").slice(0, 200), blob: new Blob([bytes], { type: "text/plain" }) });
+        continue;
+      }
       const tipo = { webp: "image/webp", jpeg: "image/jpeg", png: "image/png" };
       const blob = new Blob([bytes]);
       const real = firma ? await firma(blob) : "webp";
@@ -375,7 +405,7 @@
     disponible, abrirBase, fallo: () => fallo,
     listarPerfiles, guardarPerfil, eliminarPerfil,
     listarBorradores, guardarBorrador, leerBorrador, reclamar, eliminarBorrador, existe, estimar,
-    leerMemoria, guardarMemoria,
+    leerMemoria, guardarMemoria, leerMensajes, guardarMensajes,
     empaquetar, leerRespaldo, importar, escuchar, avisar, BYTES_PDF_MAX,
     ErrorCuota, ErrorConflicto, ErrorRespaldo, FORMATO, VERSION, UUID, esCuota
   });

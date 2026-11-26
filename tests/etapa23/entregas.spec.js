@@ -70,7 +70,7 @@ test('dos entregas: la segunda reconoce, no duplica y aplica solo lo elegido', a
   await primeraEntrega(page);
   expect(escrituras.guardar).toBe(2);
   let m = await memoria(page);
-  expect([m.version, m.proveedores.length, m.asociaciones.length, m.historial.length]).toEqual([2, 1, 3, 3]);
+  expect([m.version, m.proveedores.length, m.asociaciones.length, m.historial.length]).toEqual([3, 1, 3, 3]);
   expect(m.historial.every((h) => h.dato.aplicado.length === 1 && h.dato.fecha === '2026-11-20')).toBe(true);
   // La memoria no guarda fotos ni PDF: solo huellas y datos.
   expect(JSON.stringify(m).length).toBeLessThan(20000);

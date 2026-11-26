@@ -472,6 +472,32 @@ aceptadas y `DELETE` del administrador en `tallas`.
 | Volver a ejecutar `20261107020000` **después** de `20261107030000` falla: su comprobación final exige `DELETE` para `authenticated` | Ninguno en el flujo normal: las migraciones no se re-ejecutan. No usarla como validación |
 | `20261105010000` crea `pgcrypto` sin esquema | En Supabase no hace nada (ya está en `extensions`). En PostgreSQL corriente la deja en `public`; el entorno local la crea antes en `extensions` |
 
+### Duración de la publicación (migración `20261126010000`, etapa 24)
+
+- `productos.dias_publicacion` (1 a 365, null = sin vencimiento) y `productos.publicado_hasta` (fecha límite; null = sin
+  vencimiento). Sin valor por omisión: **los productos existentes conservan su comportamiento**.
+- **Visibilidad efectiva:** `activo y (publicado_hasta es null o > now())`, en `catalogo_publico` (que añade
+  `publicadoHasta` al final; las 13 columnas anteriores no cambian) y en las cuatro políticas del visitante (productos,
+  variantes, tallas, fotos). Se evalúa al consultar, con la hora del servidor: no hace falta cron ni tarea programada, y al
+  vencer **no se escribe nada** (activo, tallas, vigencias, fotos, precios e historial quedan igual).
+- `fn_admin_guardar_producto`: `dias_publicacion` opcional (ausente = se conserva; null = sin vencimiento; otro valor →
+  PT422). Nunca toca `publicado_hasta`. Responde `plazo_publicacion: true`.
+- `fn_admin_estado_producto`: «publicar» una oculta o vencida fija `publicado_hasta = now() + días × 24 h`; una vigente lo
+  conserva; repetir la operación responde `ya_aplicada` sin recalcular. La respuesta añade `publicado_hasta`,
+  `dias_publicacion` y `ahora`.
+- `fn_admin_plazo_producto(p_id, p_dias, p_version, p_operacion)`: nuevo plazo expreso (renovar o volver a publicar una
+  vencida) desde la hora del servidor; exige una zapatilla publicada y LOS MISMOS requisitos que «publicar» (público y
+  un mismo color visible con foto y talla activa: no es otra vía para mostrar una ficha incompleta, y no activa ni
+  confirma nada); un rechazo no cambia nada; versión, operación estable, administrador,
+  `SECURITY INVOKER` y `search_path` vacío. `fn_hora_servidor()`: `now()` para el panel y la tienda.
+- Permisos: `anon` solo lee `publicado_hasta` y ejecuta `fn_hora_servidor`; `authenticated` (administrador por RLS)
+  ejecuta las funciones del panel. Auditoría: el historial genérico registra las columnas nuevas.
+- **Orden y compatibilidad:** se aplica después de `20261117010000`. La tienda y el panel anteriores siguen funcionando
+  con ella (columnas al final o ignoradas). El panel nuevo sin ella bloquea la duración con un aviso y no programa nada.
+  Pruebas: `supabase/pruebas/94_plazo_publicacion.sql` (y los inventarios de 40, 60, 93, `auditar_funciones.sql` y
+  `50_postgrest_local.mjs` actualizados).
+- **Solo aplicada y probada en local.** Su aplicación en el proyecto real queda pendiente de autorización.
+
 ## Etapa 16 · Catálogo desde el panel y fotos en Storage
 
 Dos migraciones nuevas, posteriores a las 10 aplicadas (que no se modifican):

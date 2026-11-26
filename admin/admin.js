@@ -405,7 +405,8 @@
         variantes,
         busqueda,
         estados: new Set(todas.map((t) => t.efectivo).filter((e) => e !== "OCULTA")),
-        tieneOculto: !p.activo || variantes.some((v) => !v.activa) || todas.some((t) => !t.activa)
+        // Etapa 24: una publicación vencida también es algo oculto (la tienda ya no la muestra).
+        tieneOculto: !p.activo || presentarPlazo(p)?.clave === "vencida" || variantes.some((v) => !v.activa) || todas.some((t) => !t.activa)
       };
     });
   }
@@ -416,6 +417,25 @@
   const columnasVariantesTablero = () => "variantes(id,codigo_variante,color,referencia_variante,precio,precio_anterior,activa,orden" +
     `${leerFormaMuestra ? ",forma_muestra" : ""},fotos(ruta,orden,alt))`;
   const faltaFormaMuestra = (error) => String(error?.code) === "42703" && /forma_muestra/.test(error?.message || "");
+  // Etapa 24: duración de la publicación (migración 20261126010000). Sin ella, el tablero no presenta ningún plazo.
+  let leerPlazo = true;
+  const columnasPlazo = () => (leerPlazo ? "dias_publicacion,publicado_hasta," : "");
+  const faltaPlazo = (error) => String(error?.code) === "42703" && /dias_publicacion|publicado_hasta/.test(error?.message || "");
+  const plazoActivo = () => leerPlazo && Boolean(window.GamaTallaPlazo);
+  const presentarPlazo = (p) => (plazoActivo() ? window.GamaTallaPlazo.presentar(p) : null);
+  // Al llegar la fecha límite más próxima se vuelve a leer el catálogo: una vencida no se presenta como visible.
+  let temporizadorPlazo = 0;
+  function programarPlazo() {
+    clearTimeout(temporizadorPlazo);
+    if (!plazoActivo()) return;
+    const proximo = window.GamaTallaPlazo.proximo(catalogo);
+    if (proximo === null) return;
+    const espera = Math.min(Math.max(0, proximo - window.GamaTallaPlazo.ahora() + 500), 2 ** 31 - 1);
+    temporizadorPlazo = setTimeout(function alVencer() {
+      if (ocupado) { temporizadorPlazo = setTimeout(alVencer, 2000); return; }
+      cargarCatalogo({ conservarPosicion: true });
+    }, espera);
+  }
 
   /* Etapa 19: «conservarPosicion» ya no restaura un número de píxeles (los avisos, la selección y las
      imágenes cambian las alturas): vuelve a poner la misma referencia (talla, color o modelo, por UUID)
@@ -442,14 +462,20 @@
           // publico (etapa 19): el importador distingue las versiones de un mismo modelo para otro público.
           // Etapa 22: version y ultima_operacion para publicar u ocultar desde la tarjeta (control de versión y
           // comprobación de la operación, como el editor).
-          .select("id,codigo_interno,referencia_proveedor,nombre,marca,categoria,publico,activo,orden,retirado_en,version,ultima_operacion," + columnasVariantesTablero())
+          .select("id,codigo_interno,referencia_proveedor,nombre,marca,categoria,publico,activo,orden,retirado_en,version,ultima_operacion," + columnasPlazo() + columnasVariantesTablero())
           .order("orden").order("codigo_interno").order("id")),
         leerPaginado(() => cliente.rpc("fn_admin_tallas").select(COLUMNAS_TALLA).order("variante_id").order("id")),
         leerPaginado(() => cliente.from("catalogo_publico").select("codigoInterno,variantes").order("orden").order("codigoInterno")),
         cliente.from("configuracion").select("valor").eq("clave", "vigencia_horas_predeterminada").maybeSingle()
-          .then((r) => r, () => ({ error: { status: 0 } }))
+          .then((r) => r, () => ({ error: { status: 0 } })),
+        // Etapa 24: hora del servidor (para el plazo de publicación); si falla, se usa este reloj.
+        leerPlazo && window.GamaTallaPlazo ? window.GamaTallaPlazo.medir(cliente) : Promise.resolve(false)
       ]);
       if (mia !== generacion) return;
+      if (leerPlazo && faltaPlazo(respuestas[0].error)) {
+        leerPlazo = false;
+        return await cargarCatalogo({ conservarPosicion, ancla: referencia });
+      }
       if (leerFormaMuestra && faltaFormaMuestra(respuestas[0].error)) {
         leerFormaMuestra = false;
         return await cargarCatalogo({ conservarPosicion, ancla: referencia });
@@ -469,6 +495,7 @@
       pintarCatalogo();
       if (lista) lista.style.minHeight = "";
       if (referencia) restaurarAncla(referencia);
+      programarPlazo();
       return true;
     } finally {
       if (lista) lista.style.minHeight = "";
@@ -680,8 +707,10 @@
     titulo.id = idTitulo;
     titulo.tabIndex = -1; // etapa 19: destino del foco si el color en el que se trabajaba desaparece
     const meta = nodo("p", "producto-meta", [p.marca, p.categoria].filter(Boolean).join(" · "));
-    const publicado = nodo("p", `producto-estado ${p.retirado_en ? "es-retirado" : p.activo ? "es-publicado" : "es-oculto"}`,
-      p.retirado_en ? "Retirado del catálogo" : p.activo ? "Publicado en la tienda" : "Oculto en la tienda");
+    const plazo = presentarPlazo(p);
+    const vencida = plazo?.clave === "vencida";
+    const publicado = nodo("p", `producto-estado ${p.retirado_en ? "es-retirado" : p.activo && !vencida ? "es-publicado" : "es-oculto"}${vencida ? " es-vencido" : ""}`,
+      plazo ? plazo.estado : p.retirado_en ? "Retirado del catálogo" : p.activo ? "Publicado en la tienda" : "Oculto en la tienda");
     const editar = nodo("button", "boton boton-secundario boton-compacto producto-editar", "Editar");
     editar.type = "button";
     editar.dataset.accion = "editar-producto";
@@ -689,6 +718,8 @@
     editar.setAttribute("aria-label", `Editar ${p.nombre} (${p.codigo_interno})`);
     editar.disabled = ocupado;
     cuerpo.append(codigos, titulo, meta, publicado);
+    // Etapa 24: plazo de la publicación (hasta cuándo, cuánto queda, vencida o sin vencimiento), en hora de Colombia.
+    if (plazo?.detalle) cuerpo.append(nodo("p", `producto-plazo${vencida ? " es-vencido" : ""}`, plazo.detalle));
 
     // Etapa 19: «Editar» y «Seleccionar tallas» en su propia fila (en celular, a todo el ancho).
     // Etapa 22: «Publicar» u «Ocultar» (el modelo completo, según su estado de publicación) entre los dos.
@@ -1290,6 +1321,17 @@
 
   function botonEstadoProducto(p) {
     if (p.retirado_en) return null; // los retirados no se publican ni se restauran por accidente desde aquí
+    // Etapa 24: una vencida no se republica con un clic: se abre su ficha, donde se elige un plazo nuevo o «Sin vencimiento».
+    if (presentarPlazo(p)?.clave === "vencida") {
+      const b = nodo("button", "boton boton-secundario boton-compacto producto-estado-boton", "Volver a publicar…");
+      b.type = "button";
+      b.dataset.accion = "editar-producto";
+      b.dataset.productoId = p.id;
+      b.dataset.enfocar = "plazo";
+      b.setAttribute("aria-label", `Volver a publicar ${p.nombre} (${p.codigo_interno}): elegir un plazo nuevo`);
+      b.disabled = ocupado;
+      return b;
+    }
     const accion = accionDeEstado(p);
     const b = nodo("button", "boton boton-secundario boton-compacto producto-estado-boton", TEXTOS_ESTADO[accion].boton);
     b.type = "button";
@@ -1485,7 +1527,10 @@
     const p = catalogo.find((x) => x.id === productoId);
     if (p) { p.activo = Boolean(respuesta.activo); p.version = respuesta.version; p.ultima_operacion = op.operacion; }
     const prefijo = comprobado ? "Comprobado con el identificador de esta operación. " : respuesta.estado === "ya_aplicada" ? "Esa acción ya se había aplicado; no se repitió. " : "";
-    await terminarEstado(productoId, { tipo: "ok", texto: `${prefijo}${t.hecho} ${NO_CAMBIA}`, acciones: [] }, { recargar: true, ancla, anuncio: `${p?.nombre || "El modelo"}: ${prefijo}${t.hecho}` });
+    // Etapa 24: con plazo, hasta cuándo se verá (la fecha la fijó el servidor al confirmar).
+    const hasta = op.accion === "publicar" && plazoActivo() ? window.GamaTallaPlazo.instante(respuesta.publicado_hasta) : null;
+    const plazoTexto = hasta !== null ? ` Se verá hasta el ${window.GamaTallaPlazo.formatoFecha(hasta)}.` : "";
+    await terminarEstado(productoId, { tipo: "ok", texto: `${prefijo}${t.hecho}${plazoTexto} ${NO_CAMBIA}`, acciones: [] }, { recargar: true, ancla, anuncio: `${p?.nombre || "El modelo"}: ${prefijo}${t.hecho}` });
   }
 
   /* Respuesta perdida o resultado dudoso: se lee el producto (solo lectura) y se compara su ultima_operacion con la
