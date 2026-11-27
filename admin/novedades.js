@@ -39,7 +39,8 @@
     const POR_PAGINA = 20;
 
     // ------------------------------------------------------------------ memoria local (en RAM y en IndexedDB)
-    let memoria = { ambito: null, proveedores: [], asociaciones: [], historial: [] };
+    // Etapa 24: «modelos» = equivalencias de nombres de cada proveedor (almacén aparte; aquí, para exportarlas e importarlas).
+    let memoria = { ambito: null, proveedores: [], asociaciones: [], historial: [], modelos: [] };
     let errorMemoria = "";
     let aplicando = false;
     let importada = null; // memoria leída de un archivo que espera una decisión
@@ -49,7 +50,8 @@
 
     async function cargarMemoria(ambito) {
       versionMemoria += 1;
-      memoria = { ambito, proveedores: [], asociaciones: [], historial: [] };
+      memoria = { ambito, proveedores: [], asociaciones: [], historial: [], modelos: [] };
+      lecturaModelos = { ok: false, fallo: false }; // otro proyecto o usuario: lo leído antes no vale
       errorMemoria = "";
       if (!ambito || !ctx.almacenOk()) { ctx.cambio(); return; }
       if (!oyendo) {
@@ -60,11 +62,31 @@
       try {
         const m = await almacen().leerMemoria(ambito);
         if (memoria.ambito !== ambito) return;
-        memoria = { ambito, proveedores: m.proveedores.map(I().proveedorLimpio).filter(Boolean), asociaciones: m.asociaciones.map(I().asociacionLimpia).filter(Boolean), historial: m.historial.map(I().historialLimpio).filter(Boolean) };
+        memoria = { ambito, proveedores: m.proveedores.map(I().proveedorLimpio).filter(Boolean), asociaciones: m.asociaciones.map(I().asociacionLimpia).filter(Boolean), historial: m.historial.map(I().historialLimpio).filter(Boolean), modelos: [] };
         versionMemoria += 1;
+        await recargarModelos();
       } catch { errorMemoria = "No pudimos leer la memoria de reconocimiento de este navegador: las entradas se resuelven a mano."; }
       ctx.cambio();
     }
+    /* Equivalencias de modelos guardadas en este navegador (para el respaldo de la memoria). Devuelve { ok, lista }:
+       ok = true solo si se leyeron AHORA (una lista vacía leída sin error es un navegador sin equivalencias). Con
+       ok = false la lista que hubiera en memoria no prueba lo que existe: no se usa para exportar ni para comparar.
+       Un fallo no rompe el resto de la memoria. */
+    let lecturaModelos = { ok: false, fallo: false };
+    async function recargarModelos() {
+      const ambito = memoria.ambito;
+      const fallo = () => { if (memoria.ambito === ambito) lecturaModelos = { ok: false, fallo: true }; return { ok: false, lista: [] }; };
+      if (!ambito) return { ok: false, lista: [] };
+      if (!ctx.almacenOk() || !almacen().leerModelos) return fallo();
+      try {
+        const l = (await almacen().leerModelos(ambito)).map((x) => ctx.texto().equivalenciaLimpia(x)).filter(Boolean);
+        if (memoria.ambito !== ambito) return { ok: false, lista: [] };
+        memoria.modelos = l;
+        lecturaModelos = { ok: true, fallo: false };
+        return { ok: true, lista: l };
+      } catch { return fallo(); }
+    }
+    const AVISO_MODELOS = "no pudimos leer las equivalencias de nombres de modelos de este navegador";
     /* El almacenamiento local no estaba disponible: se vuelve a intentar abrirlo y se relee la memoria sin perder
        los proveedores que solo existían en esta pestaña. true si ya se puede guardar. */
     async function recuperarAlmacen() {
@@ -1092,7 +1114,8 @@
       if (!det.open) return det;
       const acciones = filaBotones();
       const exportar = boton("Exportar memoria", "nov-memoria-exportar");
-      if (!total && !memoria.historial.length) exportar.setAttribute("aria-disabled", "true");
+      // Con la lectura de equivalencias fallida se deja pulsar: vuelve a intentarlo y explica por qué no se exporta.
+      if (!total && !memoria.historial.length && !memoria.modelos.length && !lecturaModelos.fallo) exportar.setAttribute("aria-disabled", "true");
       const importar = nodo("label", "boton boton-secundario boton-compacto importador-importar", "Importar memoria");
       const archivo = nodo("input");
       archivo.type = "file";
@@ -1112,6 +1135,12 @@
       importar.append(archivo);
       acciones.append(exportar, importar);
       det.append(acciones);
+      if (lecturaModelos.fallo) {
+        const nota = nodo("p", "importador-nov-motivo es-revisar", `Ahora ${AVISO_MODELOS}: la memoria no se exporta (el respaldo estaría incompleto) ni se importa un archivo con equivalencias hasta poder compararlas. Nada se ha perdido ni cambiado.`);
+        nota.id = "imp-memoria-modelos-fallo";
+        nota.setAttribute("role", "status");
+        det.append(nota);
+      }
       if (importada) {
         const caja = nodo("div", "importador-confirmar");
         caja.id = "imp-memoria-importada";
@@ -1121,7 +1150,18 @@
         caja.append(nodo("p", "", importada.otra
           ? `Es la memoria de otro proyecto o usuario: sus zapatillas no son las de este catálogo. Se importan ${n === 1 ? "1 relación" : `${n} relaciones`} «por vincular» (hay que buscarlas y confirmarlas); no se usan solas y su historial no se importa.`
           : `Se añaden ${n === 1 ? "1 relación" : `${n} relaciones`} y ${importada.datos.historial.length} registros de historial. Lo que ya tienes no se borra.`));
-        caja.append(filaBotones(boton(importada.otra ? "Importar por vincular" : "Importar", "nov-memoria-importar", "boton boton-principal boton-compacto"), boton("Cancelar", "nov-memoria-cancelar")));
+        const importarB = boton(importada.otra ? "Importar por vincular" : "Importar", "nov-memoria-importar", "boton boton-principal boton-compacto");
+        if (importada.pendiente) {
+          // Sin poder leer las de este navegador no se sabe qué es nuevo ni qué choca: no se importa nada todavía.
+          const p = nodo("p", "importador-nov-motivo es-revisar", `El archivo trae ${importada.lista.length === 1 ? "1 equivalencia" : `${importada.lista.length} equivalencias`} de nombres de modelos, pero ${AVISO_MODELOS}: no se pueden comparar. No se importa nada hasta comprobarlas; el archivo sigue elegido.`);
+          p.id = "imp-memoria-modelos";
+          caja.append(p);
+          importarB.setAttribute("aria-disabled", "true");
+          caja.append(filaBotones(boton("Volver a comprobar", "nov-memoria-comprobar", "boton boton-principal boton-compacto"), importarB, boton("Cancelar", "nov-memoria-cancelar")));
+        } else {
+          caja.append(...pintarModelosImportados(importada.modelos));
+          caja.append(filaBotones(importarB, boton("Cancelar", "nov-memoria-cancelar")));
+        }
         det.append(caja);
       }
       if (!total) { det.append(nodo("p", "editor-vacio", "Todavía no hay relaciones recordadas.")); return det; }
@@ -1138,6 +1178,37 @@
       det.append(ul);
       if (filas.length > ui.memoriaVer) det.append(filaBotones(boton(`Ver más (${filas.length - ui.memoriaVer})`, "nov-memoria-mas")));
       return det;
+    }
+    // Revisión de las equivalencias de un archivo de memoria: qué se añade, qué ya está, qué choca y qué no se importa.
+    function pintarModelosImportados(rm) {
+      if (!rm) return [];
+      const total = rm.nuevas.length + rm.iguales.length + rm.conflictos.length + rm.contradictorias.length;
+      if (!total) return [nodo("p", "campo-ayuda", "El archivo no trae equivalencias de nombres de modelos (una memoria anterior no las tenía).")];
+      const nombre = (n) => `${[n.marca, n.modelo].filter(Boolean).join(" ").toLocaleUpperCase("es")}${n.publico ? ` · ${ctx.textoPublico(n.publico)}` : ""}`;
+      const regla = (e) => `«${nombre(e.principal)}» = ${e.alternativas.map((n) => `«${nombre(n)}»`).join(", ")}`;
+      // El nombre del proveedor: el de este navegador, o el del archivo si aquí todavía no existe (un navegador limpio).
+      const aqui = (id) => memoria.proveedores.some((x) => x.id === id) || ctx.perfiles().some((x) => `perfil:${x.id}` === id);
+      const de = (e) => (aqui(e.proveedor) ? nombreProveedor(e.proveedor) : importada?.datos.proveedores.find((x) => x.id === e.proveedor)?.nombre || nombreProveedor(e.proveedor));
+      const partes = [];
+      const p = nodo("p", "", `Equivalencias de nombres de modelos: ${rm.nuevas.length} nuevas · ${rm.iguales.length} ya están · ${rm.conflictos.length} en conflicto · ${rm.contradictorias.length} contradictorias (no se importan). Cada una es de su proveedor; no cambian el catálogo, las fichas ni las relaciones de fotos.`);
+      p.id = "imp-memoria-modelos";
+      partes.push(p);
+      const ul = nodo("ul", "importador-nov-relaciones");
+      ul.setAttribute("aria-label", "Equivalencias del archivo");
+      for (const e of rm.nuevas) ul.append(nodo("li", "importador-nov-detalle", `Nueva · ${de(e)}: ${regla(e)}`));
+      for (const e of rm.contradictorias) ul.append(nodo("li", "importador-nov-motivo es-revisar", `No se importa · ${de(e)}: ${regla(e)} mezcla públicos distintos.`));
+      rm.conflictos.forEach((c, i) => {
+        const li = nodo("li", "importador-nov-relacion importador-memoria-conflicto");
+        li.append(nodo("p", "importador-nov-detalle", `En conflicto · ${de(c.importada)}. En este navegador: ${c.locales.map(regla).join(" · ")}. En el archivo: ${regla(c.importada)}.`));
+        const local = boton("Conservar la de este navegador", "nov-memoria-conflicto", `boton boton-mini ${c.eleccion === "local" ? "boton-principal" : "boton-secundario"}`, { indice: String(i), valor: "local" });
+        const archivo = boton("Usar la del archivo", "nov-memoria-conflicto", `boton boton-mini ${c.eleccion === "importada" ? "boton-principal" : "boton-secundario"}`, { indice: String(i), valor: "importada" });
+        local.setAttribute("aria-pressed", String(c.eleccion === "local"));
+        archivo.setAttribute("aria-pressed", String(c.eleccion === "importada"));
+        li.append(filaBotones(local, archivo));
+        ul.append(li);
+      });
+      if (ul.childElementCount) partes.push(ul);
+      return partes;
     }
     function pintarRelacion(a, d) {
       const li = nodo("li", "importador-nov-relacion");
@@ -1263,6 +1334,7 @@
     function trasCambiarProveedor() {
       repintarFichas();
       refrescarTodo();
+      ctx.repintarChat?.(); // etapa 24: las equivalencias de modelos son de cada proveedor
     }
     function repintarFichas() {
       ctx.cambio();
@@ -1703,13 +1775,22 @@
     }
 
     // ------------------------------------------------------------------ respaldo de la memoria
-    function exportarMemoria() {
-      const m = { proveedores: memoria.proveedores, asociaciones: memoria.asociaciones, historial: memoria.historial };
+    async function exportarMemoria() {
+      // Las equivalencias se escriben desde la revisión del chat: se leen ahora. Sin poder leerlas, el respaldo estaría
+      // incompleto: no se descarga nada (ni con la lista vacía ni con una lista anterior).
+      const leidas = await recargarModelos();
+      if (!leidas.ok) {
+        avisar(`No se exportó la memoria: ${AVISO_MODELOS}, y un respaldo sin ellas estaría incompleto. Vuelve a intentarlo; si sigue fallando, recarga la página.`, "aviso");
+        repintar();
+        return;
+      }
+      const m = { proveedores: memoria.proveedores, asociaciones: memoria.asociaciones, historial: memoria.historial, modelos: leidas.lista };
       const i = memoria.ambito.lastIndexOf("|");
       const d = new Date();
       const dos = (n) => String(n).padStart(2, "0");
       ctx.descargar(I().empaquetarMemoria({ ambito: { proyecto: memoria.ambito.slice(0, i), usuario: memoria.ambito.slice(i + 1) }, ...m }), `memoria-inventario-${d.getFullYear()}${dos(d.getMonth() + 1)}${dos(d.getDate())}.json`);
-      avisar("Memoria exportada (relaciones e historial, sin fotos). Los borradores se exportan aparte.");
+      const nEq = memoria.modelos.length;
+      avisar(`Memoria exportada (relaciones, historial${nEq ? ` y ${nEq === 1 ? "1 equivalencia de nombres" : `${nEq} equivalencias de nombres`}` : ""}, sin fotos). Los borradores se exportan aparte.`);
       repintar();
     }
     async function leerArchivoMemoria(archivo) {
@@ -1718,23 +1799,112 @@
         const leida = await I().leerMemoria(archivo);
         const i = memoria.ambito.lastIndexOf("|");
         const otra = leida.ambito.proyecto !== memoria.ambito.slice(0, i) || leida.ambito.usuario !== memoria.ambito.slice(i + 1);
-        importada = { otra, datos: otra ? I().adaptarMemoria(leida) : leida };
-      } catch (error) { avisar(`No se importó nada: ${error?.message || "el archivo no es válido"}`, "aviso"); }
+        importada = { otra, datos: otra ? I().adaptarMemoria(leida) : leida, lista: leida.modelos || [], modelos: null };
+        await compararModelos();
+      } catch (error) { importada = null; avisar(`No se importó nada: ${error?.message || "el archivo no es válido"}`, "aviso"); }
+      ui.memoriaAbierta = true;
+      repintar();
+      ($("#imp-memoria-importada button") || $("#imp-memoria summary"))?.focus({ preventScroll: true });
+    }
+    /* Equivalencias de un archivo frente a las de este navegador, por PROVEEDOR (su identificador estable; nunca por
+       nombres parecidos). nuevas: no tocan ninguna local; iguales: ya están; conflictos: comparten algún nombre (o su
+       identificador) con una local distinta: se elige expresamente (por defecto se conserva la local); contradictorias:
+       mezclan públicos (no se importan; se dicen). */
+    function revisarModelos(lista) {
+      const tp = ctx.texto();
+      const claves = (e) => [e.principal, ...e.alternativas].map((n) => tp.identidadModelo(n).clave);
+      const firma = (e) => `${tp.identidadModelo(e.principal).clave}=${claves(e).slice(1).sort().join("|")}`;
+      const r = { nuevas: [], iguales: [], conflictos: [], contradictorias: [] };
+      for (const e of lista) {
+        if (tp.estadoEquivalencia(e).contradictoria) { r.contradictorias.push(e); continue; }
+        const k = new Set(claves(e));
+        const locales = memoria.modelos.filter((x) => x.proveedor === e.proveedor && (x.id === e.id || claves(x).some((c) => k.has(c))));
+        if (!locales.length) r.nuevas.push(e);
+        else if (locales.length === 1 && firma(locales[0]) === firma(e)) r.iguales.push(e);
+        else r.conflictos.push({ importada: e, locales, eleccion: "local" });
+      }
+      return r;
+    }
+    /* Compara las equivalencias del archivo con las de este navegador, leídas AHORA. Sin equivalencias en el archivo
+       (una memoria anterior) no hace falta leerlas. Si no se pueden leer, la revisión queda «pendiente»: el archivo se
+       conserva y no se importa nada hasta compararlas. true si la revisión está completa. Conserva lo ya elegido en
+       cada conflicto que siga siendo el mismo. */
+    async function compararModelos() {
+      const x = importada;
+      if (!x) return false;
+      if (!x.lista.length) { x.modelos = revisarModelos([]); x.pendiente = false; return true; }
+      const leidas = await recargarModelos();
+      if (importada !== x) return false;
+      // Pendiente: la comparación anterior deja de valer, pero lo elegido en ella se recuerda para cuando se recupere.
+      if (!leidas.ok) { x.anterior = x.modelos || x.anterior || null; x.modelos = null; x.pendiente = true; return false; }
+      const previa = x.modelos || x.anterior || null;
+      x.anterior = null;
+      x.modelos = revisarModelos(x.lista);
+      x.pendiente = false;
+      for (const c of x.modelos.conflictos) {
+        const antes = previa?.conflictos.find((y) => y.importada.id === c.importada.id && firmaIds(y.locales) === firmaIds(c.locales));
+        if (antes) c.eleccion = antes.eleccion;
+      }
+      return true;
+    }
+    const firmaIds = (l) => l.map((e) => `${e.id}:${e.revisado || e.creado || ""}:${ctx.texto().identidadModelo(e.principal).clave}`).sort().join("|");
+    // Lo que se presentó en la revisión (para saber si cambió antes de importar).
+    const firmaRevision = (rm) => (rm ? JSON.stringify([rm.nuevas.map((e) => e.id), rm.iguales.map((e) => e.id), rm.conflictos.map((c) => [c.importada.id, firmaIds(c.locales)]), rm.contradictorias.map((e) => e.id)]) : "");
+    async function comprobarDeNuevo() {
+      const ok = await compararModelos();
+      if (!importada) return;
+      if (ok) avisar(`Equivalencias de este navegador comprobadas: revisa la comparación antes de importar.`);
+      else avisar(`Sigue sin poderse comprobar: ${AVISO_MODELOS}. No se importó nada; el archivo sigue elegido.`, "aviso");
       ui.memoriaAbierta = true;
       repintar();
       ($("#imp-memoria-importada button") || $("#imp-memoria summary"))?.focus({ preventScroll: true });
     }
     async function importarMemoria() {
+      if (!importada) return;
+      /* Antes de escribir nada: las equivalencias de este navegador se vuelven a leer. Si no se pueden leer, se detiene
+         (ninguna escritura). Si cambiaron desde la revisión, se vuelve a presentar con lo de ahora y no se importa sin
+         verla (lo elegido en cada conflicto que sigue igual se conserva). */
+      if (importada.lista.length) {
+        const presentada = firmaRevision(importada.modelos);
+        const ok = await compararModelos();
+        if (!importada) return;
+        if (!ok) {
+          avisar(`No se importó nada: ${AVISO_MODELOS} y no se pueden comparar con las del archivo. El archivo sigue elegido: usa «Volver a comprobar».`, "aviso");
+          ui.memoriaAbierta = true;
+          repintar();
+          $("#imp-memoria-importada button")?.focus({ preventScroll: true });
+          return;
+        }
+        if (firmaRevision(importada.modelos) !== presentada) {
+          avisar("No se importó nada todavía: las equivalencias de este navegador no son las de la revisión. Revisa la comparación actualizada y vuelve a pulsar «Importar».", "aviso");
+          ui.memoriaAbierta = true;
+          repintar();
+          $("#imp-memoria-importada button")?.focus({ preventScroll: true });
+          return;
+        }
+      }
       const { datos, otra } = importada;
       // De la misma memoria: gana lo más reciente; nada se borra.
       const previas = new Map(memoria.asociaciones.map((a) => [a.id, a]));
       const asociaciones = datos.asociaciones.filter((a) => !previas.has(a.id) || String(a.actualizado) > String(previas.get(a.id).actualizado));
       const proveedores = datos.proveedores.filter((p) => !memoria.proveedores.some((x) => x.id === p.id));
+      // Equivalencias: las nuevas y las elegidas del archivo (sustituyen a las locales con las que chocan). Lo demás no se toca.
+      const rm = importada.modelos || { nuevas: [], conflictos: [] };
+      const elegidas = rm.conflictos.filter((c) => c.eleccion === "importada");
+      const poner = [...rm.nuevas, ...elegidas.map((c) => c.importada)];
+      const quitar = [...new Set(elegidas.flatMap((c) => c.locales.map((x) => x.id)))].filter((id) => !poner.some((e) => e.id === id));
       try {
         await escribirMemoria({ proveedores, asociaciones, historial: datos.historial });
-        avisar(`Memoria importada: ${asociaciones.length === 1 ? "1 relación" : `${asociaciones.length} relaciones`}${otra ? " por vincular" : ` y ${datos.historial.length} registros de historial`}. El catálogo no cambió.`);
+        if (poner.length || quitar.length) {
+          await almacen().guardarModelos(memoria.ambito, { poner, quitar });
+          almacen().avisar({ tipo: "modelos", ambito: memoria.ambito });
+        }
+        await recargarModelos();
+        ctx.recargarEquivalencias?.();
+        const eq = poner.length ? ` y ${poner.length === 1 ? "1 equivalencia de nombres" : `${poner.length} equivalencias de nombres`}` : "";
+        avisar(`Memoria importada: ${asociaciones.length === 1 ? "1 relación" : `${asociaciones.length} relaciones`}${otra ? " por vincular" : ` y ${datos.historial.length} registros de historial`}${eq}. El catálogo no cambió.`);
         importada = null;
-      } catch { avisar("No se pudo importar la memoria en este navegador (falta espacio o está bloqueado); no se cambió nada.", "aviso"); }
+      } catch { avisar("No se pudo importar la memoria en este navegador (falta espacio o está bloqueado). Revisa qué quedó antes de volver a importarla.", "aviso"); }
       refrescarTodo();
       $("#imp-memoria summary")?.focus({ preventScroll: true });
     }
@@ -1850,7 +2020,18 @@
         case "nov-cerrar-operacion": { const op = estado().operaciones[b.dataset.producto]; if (op) { limpiarFotosDe(op); delete estado().operaciones[b.dataset.producto]; } estado().aviso = null; repintar(); $("#imp-novedades-titulo")?.focus({ preventScroll: true }); break; }
         case "nov-memoria-reintentar": reintentarMemoria(); break;
         case "nov-memoria-exportar": exportarMemoria(); break;
+        // Con la revisión pendiente «Importar» está desactivado; aun así, importarMemoria vuelve a comprobar antes de escribir.
         case "nov-memoria-importar": importarMemoria(); break;
+        case "nov-memoria-comprobar": comprobarDeNuevo(); break;
+        case "nov-memoria-conflicto": {
+          const c = importada?.modelos?.conflictos[Number(b.dataset.indice)];
+          if (c) {
+            c.eleccion = b.dataset.valor === "importada" ? "importada" : "local";
+            repintar();
+            document.querySelector(`#imp-memoria-importada [data-imp="nov-memoria-conflicto"][data-indice="${b.dataset.indice}"][data-valor="${c.eleccion}"]`)?.focus({ preventScroll: true });
+          }
+          break;
+        }
         case "nov-memoria-cancelar": importada = null; repintar(); $("#imp-memoria summary")?.focus({ preventScroll: true }); break;
         case "nov-memoria-mas": ui.memoriaVer += POR_PAGINA; repintar(); break;
         case "nov-olvidar": ui.confirmarOlvido = b.dataset.relacion; repintar(); document.querySelector('#imp-memoria [data-imp="nov-olvidar-si"]')?.focus({ preventScroll: true }); break;
@@ -2033,7 +2214,7 @@
     }
 
     return Object.freeze({
-      cargarMemoria, recuperarAlmacen, reconocerFoto, abierto, abrirSeccion, pintar, repintar, repintarLuego, repintarFichas, proveedorActual, catalogo, resolverFila, fichaResuelta, erroresFicha, porAplicar, asegurar, nombreDestino, pintarRecordarColor, trasCrear, identidadDe, alCambiarFotos,
+      cargarMemoria, recuperarAlmacen, reconocerFoto, nombreProveedor, recargarModelos, abierto, abrirSeccion, pintar, repintar, repintarLuego, repintarFichas, proveedorActual, catalogo, resolverFila, fichaResuelta, erroresFicha, porAplicar, asegurar, nombreDestino, pintarRecordarColor, trasCrear, identidadDe, alCambiarFotos,
       alClic, alEscribir, alIntro, alAlternar, normalizar, restaurarFotos, adaptar, fotosPendientes, pendientes, limpiarSubidas, pdfBloqueado, olvidarEntradasPdf,
       decidir: (id, modo) => { const e = entradaPorId(id); Object.assign(decision(id), { modo, producto: "", variante: "", confirmada: false, sel: null, contexto: e ? contextoDe(e, null, null) : null }); },
       decidida: (id) => MODOS.includes(lote()?.inventario?.entradas?.[id]?.modo)

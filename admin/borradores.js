@@ -31,12 +31,17 @@
  *  - «mensajes»: procedencia de cada publicación recibida en una exportación (su huella, en qué lote se preparó y qué
  *    resultado se confirmó). Sin textos, teléfonos ni fotos. Es aparte de las asociaciones: un mensaje no es un color.
  *  - Clase «chat» en «fotos»: el TXT de la revisión en curso, una sola vez. El ZIP y sus imágenes no se guardan.
+ *
+ * Etapa 24 · Equivalencias de nombres de modelo (versión 4 de la base; se AÑADE «modelos»)
+ *  - «modelos»: nombres que un proveedor usa para el MISMO modelo («NIKE RETRO 1» = «NIKE JORDAN RETRO 1»), con el
+ *    nombre principal elegido. Por proyecto, usuario y proveedor estable; nunca con el Perfil general. Solo texto.
+ *  - Es aparte de las asociaciones de la etapa 23: reconocer un nombre de modelo NO identifica un color del inventario.
  */
 (() => {
   "use strict";
 
   const BASE = "gama-talla-panel";
-  const VERSION_BASE = 3; // 2 (etapa 23): se AÑADEN proveedores, asociaciones e historial; 3 (etapa 24): mensajes
+  const VERSION_BASE = 4; // 2 (etapa 23): se AÑADEN proveedores, asociaciones e historial; 3 (etapa 24): mensajes; 4: modelos
   const HISTORIAL_POR_COLOR = 20; // registros que se conservan de cada color y proveedor
   const FORMATO = "gama-talla/borrador-importador";
   const VERSION = 1;
@@ -72,7 +77,7 @@
         if (!db.objectStoreNames.contains("perfiles")) db.createObjectStore("perfiles", { keyPath: "clave" }).createIndex("ambito", "ambito");
         if (!db.objectStoreNames.contains("borradores")) db.createObjectStore("borradores", { keyPath: "clave" }).createIndex("ambito", "ambito");
         if (!db.objectStoreNames.contains("fotos")) db.createObjectStore("fotos", { keyPath: "clave" }).createIndex("borrador", "borrador");
-        for (const nombre of [...MEMORIA, "mensajes"]) {
+        for (const nombre of [...MEMORIA, "mensajes", "modelos"]) {
           if (!db.objectStoreNames.contains(nombre)) db.createObjectStore(nombre, { keyPath: "clave" }).createIndex("ambito", "ambito");
         }
       };
@@ -272,6 +277,20 @@
     });
   }
 
+  // ------------------------------------------------------------------ equivalencias de modelos (etapa 24)
+  async function leerModelos(ambito) {
+    return transaccion(["modelos"], "readonly", async (tx) => (await pedir(tx.objectStore("modelos").index("ambito").getAll(IDBKeyRange.only(ambito)))).map((f) => f.dato));
+  }
+  /* En UNA transacción (todo o nada). poner: equivalencias completas (la misma id se sustituye); quitar: ids. */
+  async function guardarModelos(ambito, { poner = [], quitar = [] } = {}) {
+    return transaccion(["modelos"], "readwrite", async (tx) => {
+      const almacen = tx.objectStore("modelos");
+      for (const id of quitar) almacen.delete(claveDe(ambito, id));
+      for (const e of poner) almacen.put({ clave: claveDe(ambito, e.id), ambito, dato: JSON.parse(JSON.stringify(e)) });
+      return true;
+    });
+  }
+
   // Estimación del navegador (no es una cuota fija: cada navegador decide). null si no la da.
   async function estimar() {
     try {
@@ -405,7 +424,7 @@
     disponible, abrirBase, fallo: () => fallo,
     listarPerfiles, guardarPerfil, eliminarPerfil,
     listarBorradores, guardarBorrador, leerBorrador, reclamar, eliminarBorrador, existe, estimar,
-    leerMemoria, guardarMemoria, leerMensajes, guardarMensajes,
+    leerMemoria, guardarMemoria, leerMensajes, guardarMensajes, leerModelos, guardarModelos,
     empaquetar, leerRespaldo, importar, escuchar, avisar, BYTES_PDF_MAX,
     ErrorCuota, ErrorConflicto, ErrorRespaldo, FORMATO, VERSION, UUID, esCuota
   });

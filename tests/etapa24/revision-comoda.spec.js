@@ -73,8 +73,8 @@ test('seleccionar, incluir y añadir lejos del inicio no mueven la publicación;
   expect(Math.abs((await lugar(page, 110)) - antes)).toBeLessThanOrEqual(2);
   await casilla(publicacion(page, 110), 'Incluir en el lote').check();
   expect(Math.abs((await lugar(page, 110)) - antes)).toBeLessThanOrEqual(2);
-  await expect(barra(page)).toContainText('3 incluidas en el lote');
-  await expect(barra(page)).toContainText('1 seleccionada');
+  // Con selección, la barra cuenta la selección (y su acción es añadirla); sin ella, lo incluido.
+  await expect(barra(page)).toContainText('1 seleccionada · 1 lista · 0 pendientes · 0 ya incorporadas');
   // Las miniaturas que llegan después tampoco la mueven.
   await page.waitForTimeout(1500);
   expect(Math.abs((await lugar(page, 110)) - antes)).toBeLessThanOrEqual(2);
@@ -93,6 +93,8 @@ test('seleccionar, incluir y añadir lejos del inicio no mueven la publicación;
   await expect(barra(page)).toContainText('Se añadió 1 zapatilla al lote');
   await sinAvisoDeCierre(page);
   // «Añadir al lote (2)» desde la barra, sin bajar al final ni ir a las fichas.
+  await barra(page).getByRole('button', { name: 'Quitar selección' }).click();
+  await expect(barra(page)).toContainText('2 incluidas en el lote');
   await expect(anadir(page)).toHaveText('Añadir al lote (2)');
   await anadir(page).click();
   await expect(avanceChat(page)).toHaveCount(0, { timeout: 60000 });

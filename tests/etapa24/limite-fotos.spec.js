@@ -178,7 +178,9 @@ test('el espacio se vuelve a comprobar al insertar: si el color se llena mientra
   // La primera del chat entra; la segunda queda a medias, y mientras tanto se pone una foto a mano.
   await frenarFotos(page, 1);
   await completar(page).click();
-  await expect(fotosDe(page)).toHaveCount(10);
+  // Etapa 24: la ficha se repinta agrupada (cada 150 ms) y ya muestra la segunda, que se está optimizando.
+  await expect(fotosDe(page)).toHaveCount(11);
+  await expect(fotosDe(page).last()).toHaveClass(/es-procesando/);
   await color(ficha(page, 0), 0).locator('input[type=file][data-archivos]').setInputFiles([rutaJ(14)]);
   await soltarFotos(page);
   await expect(avanceChat(page)).toHaveCount(0, { timeout: 60000 });

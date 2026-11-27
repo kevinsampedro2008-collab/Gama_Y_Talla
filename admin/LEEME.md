@@ -607,7 +607,8 @@ foto o el color que se pidió añadir.
 
 **Memoria de reconocimiento** (al final de la sección): consultar, buscar, **Corregir** (otro color), **Olvidar**
 (no cambia el catálogo), **Exportar** e **Importar** (archivo `gama-talla/memoria-inventario`, versión 1: relaciones
-e historial, sin fotos; aparte del respaldo de borradores, que no cambia de formato).
+e historial, sin fotos; aparte del respaldo de borradores, que no cambia de formato). Etapa 24: el archivo lleva también
+`modelos` (las equivalencias de nombres de cada proveedor); una memoria anterior, sin esa lista, se importa igual.
 
 - **Dónde está:** IndexedDB de este navegador (base `gama-talla-panel`, versión 2: se **añaden** `proveedores`,
   `asociaciones` e `historial`; lo anterior no se toca). Separada por proyecto, usuario y proveedor. Se conservan
@@ -687,6 +688,90 @@ confirmadas), sin tocar las marcas ni las decisiones de las demás; si le falta 
   N publicaciones de esta vista» (también las que aún no se pintan por «Mostrar más»; respeta periodo, remitentes y vista,
   y al cambiar de vista la selección se limita a lo que se ve), «Quitar selección», «Eliminar seleccionadas (N)»,
   «Deshacer la eliminación» y «Añadir al lote (N)». Está fuera del área que se desplaza: no tapa nada ni se mueve.
+- **Añadir la selección:** con publicaciones seleccionadas, la barra dice «N seleccionadas · M listas · P pendientes · Q ya
+  incorporadas» y su acción principal es **«Añadir seleccionadas listas (M)»** (en celular, «Añadir listas (M)», con el
+  nombre largo para lectores de pantalla). No hace falta marcar «Incluir en el lote» una a una: la selección de la vista
+  (también lo no pintado) se analiza como un conjunto, sin tocar ninguna marca. Una que va con otra publicación cuenta
+  como lista si esa otra está en el lote o también está lista en la selección; si no, queda pendiente y lo explica
+  («Va con la publicación N, que no está seleccionada ni en el lote»). Se añaden solo las listas (por el mismo proceso,
+  con sus protecciones); las pendientes siguen seleccionadas con su motivo a la vista; las ya incorporadas no se repiten;
+  solo las tratadas pierden su marca y su selección (las marcas «Incluir» de otras no se tocan). El resultado lo dice la
+  barra, con «Ver pendientes» (recorre las pendientes una a una) y «Ver en el lote»; no se navega sola. Sin ninguna lista,
+  el botón sigue respondiendo y explica los motivos más frecuentes. Seleccionar, por sí solo, no añade nada.
+  La barra dice también lo que se creará: «→ 1 ficha nueva, 8 colores y 9 fotos».
+- **Lectura de formatos reales (lector común):** «$100,000» y «95,000 COP» son 100000 y 95000 (la coma de miles solo con
+  «$», «COP» o «pesos» y grupos de tres cifras: «40,5» sigue siendo una talla y «38,39,40» una lista; «Precio 100,000» sin
+  «$» no se adivina). «TALLA EUR 36 AL EUR 44» y «36 EUR AL 44 EUR» son 36 a 44 (la unidad repetida no corta el rango ni
+  queda «AL» en el modelo). «DAMA Y CABALLERO» es Unisex. La dirección del local («Centro Comercial MIAMI local 48»,
+  «C.C. …, Local 5», «Bodega 12») se omite. Con dos marcas en la línea gana la que va primero («NIKE JORDAN RETRO 1» es
+  Nike, modelo «JORDAN RETRO 1»; «JORDAN RETRO 4» sola es Jordan). Leer un importe no es aceptarlo: «Precio al por mayor
+  $100,000» se lee, pero su condición se conserva y un único importe condicionado sigue quedando «Revisar».
+- **Agrupación por modelo (antes de crear fichas):** ocho publicaciones del mismo modelo no son ocho fichas. La sección
+  «Agrupación por modelo» (abierta de entrada) muestra cada modelo con varias publicaciones: nombre principal, público,
+  «N publicaciones → 1 ficha con N colores propuestos · F fotos», el motivo, y cada color propuesto con su miniatura,
+  su publicación, su color (o «sin nombre de color (por revisar)»: se numera solo en pantalla, nunca se guarda «Color 1»),
+  sus tallas y su precio del proveedor con su condición. Por cada uno: «Ver publicación» y «Separar»; por modelo,
+  «Deshacer la agrupación». En cada publicación se dice con qué ficha va («Va como otro color en la ficha de la
+  publicación N») y se puede «Separar de su modelo» / «Volver a agrupar».
+  - **A, automática:** mismo modelo, marca y público, sin importar mayúsculas, espacios, signos ni formato («RETRO 1»,
+    «Retro-1», «AirMax90» = «Air Max 90»). El precio y las tallas no deciden el modelo.
+  - **B, automática:** nombres que confirmaste como el mismo modelo **para el proveedor de la entrega** (equivalencias).
+  - **C, solo propuesta:** parecidos sin confirmar (una palabra de más como «JORDAN», una letra cambiada, sin público, un
+    nombre genérico como «NIKE RETRO», o publicado con otra marca). «¿Mismo modelo?» con las dos miniaturas, el motivo y
+    el **nombre principal** a elegir; «Unir: es el mismo modelo» o «Son modelos distintos». Nunca se unen solos.
+  - **Nunca se juntan ni se proponen juntos:** otro número (Retro 1 / Retro 4), HIGH/MID/LOW, versiones (OG, V2…), otro
+    público (Hombre / Dama / Unisex) u otra marca sin relación.
+  - **Públicos, por grupo:** cada grupo cuenta los públicos conocidos de TODOS sus miembros y de su nombre principal. Una
+    publicación sin público se puede unir (confirmándolo) con un grupo de un público; después ese grupo ya es de ese
+    público y no se propone ni se une con otro (una propuesta pintada antes se vuelve a comprobar al pulsarla: «Esa
+    propuesta ya no está disponible»). Al unir, el nombre principal solo se elige entre los nombres de ese público. Una
+    unión antigua (de un borrador o respaldo) que juntaría públicos distintos no se aplica: se señala con «Revisar» y
+    «Quitar esa unión»; las fichas ya creadas no se tocan.
+  - **Quedan fuera** (cada una en su ficha, como antes): una relación decidida a mano, una separada, una cuya foto ya está
+    relacionada con el inventario (se resuelve en «Novedades y diferencias»: no se da de alta otra vez) y lo excluido.
+  - **Por revisar** (no se añade hasta decidirlo): la **misma foto** que otra publicación del modelo (puede ser una
+    actualización con otro precio, no otro color: «Es otro color», «Separar» o eliminar de la revisión la que sobre) y lo
+    que superaría el máximo de colores por zapatilla (el del catálogo): se dice, no se trunca.
+  - **Cómo se añade:** cada publicación sigue siendo un color con su mensaje, procedencia, fotos (en su orden), tallas,
+    precio del proveedor y condición, venta y correcciones a mano; nunca se copia el precio de otro color. Es la relación
+    «otro color de la misma zapatilla que la publicación N», pero la N la decide lo que se añade: la primera del modelo que
+    ya esté en el lote o, si no, la primera de la selección (o de las marcadas «Incluir»). Seleccionar 3 de 8 añade esas
+    3; las otras 5 no se tocan y, añadidas después, se suman a la misma ficha. Con un nombre principal elegido (B o unión
+    confirmada), la ficha lo toma al crearse como corrección a mano; cambiar después la regla no toca fichas ya añadidas.
+  - **Equivalencias del proveedor:** se guardan en este navegador (IndexedDB `modelos`, versión 4 de la base) por
+    proyecto, usuario y proveedor estable (el del perfil o el elegido en «Novedades»); con el Perfil general no se usan ni
+    se guardan. Se consultan, corrigen («Usar … como principal», «Quitar …») y quitan en «Equivalencias de nombres de
+    «Proveedor»». Son aparte de la memoria de fotos de la etapa 23: reconocer un nombre no identifica un color. Las
+    decisiones de la revisión (separadas, uniones, distintos, «es otro color») van en el borrador y en el respaldo.
+    Una equivalencia que mezcla públicos (p. ej. de una versión anterior o importada) **no se aplica** y se señala; en una
+    de un público, los nombres sin público no se usan para agrupar solos (no se impone un público: se confirma en la
+    revisión) y al recordar una unión solo se guardan los nombres de ese público.
+  - **Respaldo de las equivalencias:** van en «Exportar memoria» (Novedades → Memoria de reconocimiento), con su proveedor
+    estable, nombre principal y alternativas. «Importar memoria» las revisa antes: nuevas, ya están, en conflicto (mismo
+    proveedor y algún nombre en común con una regla distinta: «Conservar la de este navegador» —por defecto— o «Usar la
+    del archivo») y contradictorias (no se importan). Se comparan por el identificador del proveedor, nunca por nombres
+    parecidos, y se guardan en el proyecto y usuario de la sesión. Importarlas no cambia el catálogo, las fichas ni las
+    relaciones de fotos.
+  - **Si no se pueden leer las equivalencias de este navegador:** una lectura fallida no es «cero equivalencias» (ni
+    vale la lista leída antes). «Exportar memoria» no descarga nada y lo dice (un respaldo sin ellas estaría
+    incompleto); la sección lo indica mientras dure. Al importar un archivo **con** equivalencias, la revisión queda
+    pendiente («no se pueden comparar»), «Importar» se desactiva y no se escribe nada; el archivo sigue elegido y «Volver
+    a comprobar» compara con lo leído en ese momento y presenta los conflictos reales. «Importar» vuelve a leerlas antes
+    de escribir: si fallan, se detiene; si cambiaron desde la revisión, la presenta de nuevo (lo elegido en cada
+    conflicto que sigue igual se conserva). Una memoria anterior sin equivalencias se importa igual, y un navegador
+    limpio (lectura correcta y vacía) las recibe como nuevas.
+  - **Una misma condición en varios colores:** si los colores de una ficha traen un único precio con la misma condición
+    («precio al por mayor»), la ficha ofrece «Usar el precio «…» de cada color (N)»: cada color toma SU importe (100.000 y
+    95.000 siguen distintos) y cuenta como elegido a mano. Sin esa decisión, un importe condicionado no se toma solo.
+- **Lote por páginas:** con más de 12 fichas (o más de 30 colores), el lote se pinta por páginas de hasta 12 fichas y 30
+  colores, con «Página anterior/siguiente» arriba y abajo y el índice plegado «Todas las fichas (N)» (estado y errores de
+  cada una, para ir a cualquiera). Solo los formularios de la página visible están en la página; todo lo demás sigue en el
+  lote: lo escrito se guarda al escribir (cambiar de página no pierde nada), validar y guardar cuentan **todas** las
+  fichas, y un error lleva a la página de su ficha y a su campo. Cambiar de página también funciona mientras se añaden
+  las fotos o se guarda. Durante una incorporación larga, cada ficha se repinta como mucho cada 150 ms (no una vez por
+  foto). Medido con datos ficticios (200 publicaciones con foto): ver «Pruebas».
+- **Ancla al repintar:** la publicación que empieza dentro del área visible (no la que solo asoma arriba, que puede cambiar
+  de alto al pasar a «En el lote»).
 - **El lugar se conserva:** marcar, seleccionar, incluir, eliminar, excluir o añadir repinta la revisión y vuelve a poner
   la publicación con la que se trabajaba (o una vecina, si desaparece) a la misma altura del área que se desplaza
   (`#importador-cuerpo`; no la ventana). Añadir **no** lleva a las fichas: lo informa la barra y **«Ver en el lote»** es
@@ -1496,6 +1581,29 @@ GT_CHAT_REAL=<ruta> SITIO=http://127.0.0.1:8770 npx playwright test tests/etapa2
   plazo con respuesta perdida y conflicto), tablero (vigente, sin vencimiento, vencida, volver a publicar, ocultar y repintar
   al vencer), tienda contra el Supabase local (pestaña abierta, caché antigua, carrito), visitante sin permiso, panel sin la
   migración e importador (ficha, ajustes, borrador y guardado oculto). Las reglas SQL: `supabase/pruebas/94_plazo_publicacion.sql`.
+- **`seleccion-anadir.spec.js`**: ~200 publicaciones: «Seleccionar todo» y «Añadir seleccionadas listas», con listas, pendientes
+  (propuesta, «por revisar», dependencia fuera de la selección), ya incorporadas, marca ajena en otro día, doble clic,
+  posición conservada, continuar tras resolver y la barra en celular (390 y 360 px).
+- **`agrupacion-modelos.spec.js`**: el lector con los tres textos reales («$100,000», «TALLA EUR 36 AL EUR 44», «DAMA Y
+  CABALLERO», dirección del local) y sus contrapruebas (decimales, listas, puntos de miles, coma sin «$», varios precios,
+  condición conservada); identidad A/C/distintos y equivalencias; 8 publicaciones del mismo modelo con precios distintos,
+  la misma foto repetida, dos fotos del mismo color, parecidos propuestos, otro modelo y otro público aparte, selección
+  parcial, condición resuelta en bloque y corrección a mano conservada; equivalencias por proveedor (recordar, otro
+  proveedor, corregir, quitar); borrador, respaldo y reimportación sin repetir; inventario reconocido sin alta repetida;
+  lote de 40 por páginas (edición conservada, error en otra página, la ventana responde mientras se añaden las fotos).
+- **`equivalencias-lectura-fallida.spec.js`**: lectura de las equivalencias fallida al exportar (sin descarga ni aviso de
+  éxito) y al importar (sin escrituras ni sustitución), con la caché vacía y con una anterior, fallo entre la revisión y
+  «Importar», cambio desde la revisión, recuperación con el conflicto real (se conserva por defecto; se sustituye solo
+  eligiéndolo) y compatibilidad (navegador limpio y memoria anterior, también con la lectura fallida).
+- **`publicos-equivalencias.spec.js`**: Hombre/Dama, Hombre/Unisex y Dama/Unisex a través de una publicación sin público
+  (sin propuesta y sin ejecutar una propuesta pintada antes), una unión válida con el público al principio desconocido,
+  una unión antigua contradictoria recuperada de un respaldo, equivalencias contradictorias o con nombres sin público,
+  exportar e importar la memoria con equivalencias en un navegador limpio (funcionan para su proveedor y no para otro;
+  memoria anterior sin ellas; conflicto conservado o sustituido expresamente; contradictoria no importada) y la
+  actualización de la base local desde la versión 3.
+- **`rendimiento-lote.spec.js`**: medición (no comprobación) de «Seleccionar todo → Añadir» con 200 publicaciones con foto
+  (200 modelos distintos, y 20 modelos × 10): datos, pintado y fotos por marcas `performance.mark` («gama-talla-anadir-*»),
+  bloqueo más largo del hilo principal y respuesta de la página. Con `MEDIDAS=<archivo>` las añade a ese archivo.
 - **`recuperar-guardado.spec.js`**: «Continuar el borrador» y «Guardar lote como oculto»: un clic (recuperando una o varias
   veces), doble clic, respuesta perdida y fallo local después de crear: un envío por ficha, reintentos con la MISMA
   operación y ninguna otra alta.

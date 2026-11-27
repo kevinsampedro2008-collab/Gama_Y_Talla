@@ -337,8 +337,11 @@
     return { ...nuevo, revisado: nuevo.revisado || previo.revisado, aplicado: [...aplicado.values()] };
   }
 
-  function empaquetarMemoria({ ambito, proveedores, asociaciones, historial }) {
-    return new Blob([JSON.stringify({ formato: FORMATO, version: VERSION, exportado: new Date().toISOString(), ambito: { proyecto: ambito.proyecto, usuario: ambito.usuario }, proveedores, asociaciones, historial })], { type: "application/json" });
+  /* Etapa 24: la memoria lleva también «modelos» (equivalencias de nombres de cada proveedor). Es opcional: una memoria
+     anterior, sin ella, se sigue leyendo igual (sin equivalencias). */
+  const MODELOS_MAX = 5000;
+  function empaquetarMemoria({ ambito, proveedores, asociaciones, historial, modelos = [] }) {
+    return new Blob([JSON.stringify({ formato: FORMATO, version: VERSION, exportado: new Date().toISOString(), ambito: { proyecto: ambito.proyecto, usuario: ambito.usuario }, proveedores, asociaciones, historial, modelos })], { type: "application/json" });
   }
   /* Valida un archivo de memoria. Devuelve { ambito, proveedores, asociaciones, historial, descartados } o lanza
      Error con el motivo. No escribe nada. */
@@ -351,13 +354,18 @@
     if (d.version !== VERSION) throw new Error(`Versión de memoria no admitida (${corto(d.version, 10)}). Esta versión del panel lee la ${VERSION}.`);
     if (!d.ambito || typeof d.ambito.proyecto !== "string" || d.ambito.proyecto.length > 300 || !UUID.test(String(d.ambito.usuario))) throw new Error("El archivo no indica su proyecto y usuario.");
     for (const k of Object.keys(LIMITES)) if (!Array.isArray(d[k]) || d[k].length > LIMITES[k]) throw new Error(`La lista de ${k} no es válida.`);
+    if (d.modelos !== undefined && (!Array.isArray(d.modelos) || d.modelos.length > MODELOS_MAX)) throw new Error("La lista de equivalencias de modelos no es válida.");
     const limpiar = (lista, f) => { const ok = lista.map(f).filter(Boolean); return [...new Map(ok.map((x) => [x.id, x])).values()]; };
     const proveedores = limpiar(d.proveedores, proveedorLimpio);
     const conocidos = new Set(proveedores.map((p) => p.id));
     const asociaciones = limpiar(d.asociaciones, asociacionLimpia).filter((a) => conocidos.has(a.proveedor));
     const historial = limpiar(d.historial, historialLimpio).filter((h) => conocidos.has(h.proveedor));
-    return { ambito: { proyecto: d.ambito.proyecto, usuario: d.ambito.usuario }, proveedores, asociaciones, historial,
-      descartados: d.proveedores.length + d.asociaciones.length + d.historial.length - proveedores.length - asociaciones.length - historial.length };
+    // Equivalencias: solo texto, de un proveedor con identidad estable (un perfil o uno de esta memoria); nunca del general.
+    const crudas = Array.isArray(d.modelos) ? d.modelos : [];
+    const equivalencia = window.GamaTallaTextoProveedor?.equivalenciaLimpia;
+    const modelos = equivalencia ? limpiar(crudas, (x) => { const e = equivalencia(x); return e && ID_PROVEEDOR.test(e.proveedor) && (conocidos.has(e.proveedor) || e.proveedor.startsWith("perfil:")) ? e : null; }) : [];
+    return { ambito: { proyecto: d.ambito.proyecto, usuario: d.ambito.usuario }, proveedores, asociaciones, historial, modelos,
+      descartados: d.proveedores.length + d.asociaciones.length + d.historial.length + crudas.length - proveedores.length - asociaciones.length - historial.length - modelos.length };
   }
   /* Memoria de OTRO proyecto o usuario: sus UUID no valen aquí. Se conservan la huella y la descripción de
      cada relación como «por vincular» (hay que buscarla y confirmarla); el historial no se importa. */

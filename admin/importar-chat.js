@@ -87,8 +87,11 @@
       return { ref: "", blob: null, nombre: "", fuente: "", huella: "", aviso: "", orden: "", confirmado: false, zona: "America/Bogota", archivos: [], siguienteArchivo: 1, rechazados: [], elegidos: {},
         rango: { desde: "", hasta: "" }, remitentes: null, grupos: [], siguiente: 1, vista: "calzado", mostrar: PAGINA, cerrar: false,
         // Publicaciones eliminadas de ESTA revisión (no se borra nada más) y las últimas eliminaciones, para deshacerlas.
-        eliminados: [], deshacer: [] };
+        eliminados: [], deshacer: [],
+        // Etapa 24: decisiones de la agrupación por modelo en ESTA revisión (ver «agrupación por modelo»).
+        agrupacion: agrupacionVacia() };
     }
+    const agrupacionVacia = () => ({ separadas: [], uniones: [], distintos: [], otroColor: [] });
     function estado() {
       if (!lote().chat) lote().chat = vacio();
       return lote().chat;
@@ -166,6 +169,9 @@
       if (a.total) { barra.max = a.total; barra.value = a.hechas; } else barra.removeAttribute("value");
     }
     const ceder = () => new Promise((r) => setTimeout(r, 0));
+    /* Etapa 24: marcas de rendimiento de «Añadir al lote» (inicio → datos → pintado → fotos), para medir con las
+       herramientas del navegador. Solo quedan en esta pestaña; no se envían a ningún sitio. */
+    const marca = (nombre) => { try { performance.mark(`gama-talla-anadir-${nombre}`); } catch { /* sin API de rendimiento */ } };
     const cancelado = () => Object.assign(new Error("cancelado"), { name: "AbortError" });
 
     // Archivos elegidos → elementos { ruta, nombre, bytes, crc, abrir } y lo que se rechaza. No descomprime nada.
@@ -343,6 +349,7 @@
         }
         normalizarGrupos();
         T.listo = true;
+        nuevoPase();
         await sincronizar();
       } catch (e) {
         if (T === mio) T.error = `No se pudo recuperar el chat: ${e?.message || "error desconocido"}`;
@@ -632,9 +639,14 @@
       return null;
     }
     /* Todo lo que hay que saber de un grupo para pintarlo y añadirlo. «bloqueos»: por qué no se puede añadir. */
-    function analisis(g, L = enElLote()) {
+    /* «conjunto»: ids de las publicaciones que se van a añadir juntas (p. ej. la selección). Una relación con otra
+       publicación vale si esa está en el lote o en el conjunto; sin conjunto, si está marcada «Incluir en el lote». */
+    /* «propio»: como ficha propia, sin su agrupación por modelo (para decidir quién abre la ficha del modelo). */
+    function analisis(g, L = enElLote(), conjunto = null, { propio = false } = {}) {
       const e = estructura(g);
-      const r = { g, e, L, tipo: tipoDe(g), fuera: mensajesDe(g).filter((m) => !enRango(m)), avisos: [], bloqueos: [], procedencia: [], repetida: false, nuevosColores: 0, nuevasFichas: 0, fotos: 0, hecho: false, guardada: false, completar: 0, faltantes: 0, ambiguas: 0, sinFuente: 0, incompleto: false };
+      const R = propio ? g.relacion : rel(g, conjunto, L);
+      const cl = propio ? null : modelos().porGrupo.get(g.id) || null;
+      const r = { g, e, L, R, modelo: cl && cl.miembros.length > 1 ? cl : null, tipo: tipoDe(g), fuera: mensajesDe(g).filter((m) => !enRango(m)), avisos: [], bloqueos: [], procedencia: [], repetida: false, nuevosColores: 0, nuevasFichas: 0, fotos: 0, hecho: false, guardada: false, completar: 0, faltantes: 0, ambiguas: 0, sinFuente: 0, incompleto: false };
       if (g.propuesta) r.bloqueos.push("Decide si la descripción propuesta corresponde a estas fotos.");
       if (r.fuera.length && !g.fuera) r.bloqueos.push("Decide qué hacer con lo que está fuera del periodo elegido.");
       if (e.sinDecidir.length) r.bloqueos.push(`Decide qué ${e.sinDecidir.length === 1 ? "es la foto" : "son las fotos"} sin clasificar (${e.sinDecidir.length}): otra vista, otro color u otra zapatilla.`);
@@ -673,17 +685,19 @@
         r.nuevosColores += nuevos;
         if (nuevos && nuevos === f.colores.length) r.nuevasFichas += 1;
       }
-      if (g.relacion.modo === "foto") { r.nuevasFichas = 0; r.nuevosColores = 0; } else if (g.relacion.modo === "color" && r.nuevasFichas) r.nuevasFichas -= 1;
+      if (R.modo === "foto") { r.nuevasFichas = 0; r.nuevosColores = 0; } else if (R.modo === "color" && r.nuevasFichas) r.nuevasFichas -= 1;
       r.enLote = hechos > 0;
       r.hecho = total > 0 && hechos === total && !pendiente && !r.guardada;
       r.incompleto = r.faltantes > 0;
       if (!total) r.bloqueos.push("No hay ni descripción ni fotos que añadir.");
       else if (!e.desc && !e.usables.some((p) => disponible(p) || p.m.texto.trim())) r.bloqueos.push("Sin descripción y sin fotos disponibles.");
       // Relación con otra publicación de la revisión.
-      if (g.relacion.modo !== "ficha") {
-        const d = destinoDe(g);
+      if (R.modo !== "ficha") {
+        const d = destinoDe(g, conjunto, R, L);
         if (d.error) r.bloqueos.push(d.error);
       }
+      // Etapa 24: lo que su agrupación por modelo deja por decidir (la misma foto que otra, el máximo de colores).
+      if (r.modelo?.dudas.has(g.id)) r.bloqueos.push(r.modelo.dudas.get(g.id));
       procedenciaDe(r);
       if (r.repetida && !g.repetir && !r.enLote) r.bloqueos.push("Ya se preparó o podría estar repetida: confirma «Añadirla de todas formas» si la necesitas otra vez.");
       if (T.lectura.ambiguo) r.bloqueos.push("Confirma primero el orden de las fechas.");
@@ -693,22 +707,27 @@
       r.listo = !r.bloqueos.length && pendiente;
       return r;
     }
-    function destinoDe(g) {
-      const n = Number(g.relacion.destino);
+    /* R: la relación con la que se añade (la decidida a mano o la de su modelo). Con «solo» (añadir una publicación),
+       las relaciones decididas a mano se comprueban como siempre (con las marcas «Incluir»). */
+    function destinoDe(g, conjunto = null, R = null, L = null) {
+      const relacion = R || rel(g, conjunto, L);
+      const sel = conjunto && !conjunto.solo ? conjunto : null;
+      const n = Number(relacion.destino);
       const d = c().grupos.find((x) => numeroG(x) === n);
       if (!d) return { error: "Escribe el número de la publicación con la que va." };
       if (d === g) return { error: "Elige otra publicación: no puede ser ella misma." };
       if (eliminada(d)) return { error: `La publicación ${n} se eliminó de esta revisión: elige otra o deshaz la eliminación.` };
       const vistos = new Set([g.id]);
       let x = d;
-      while (x && x.relacion.modo !== "ficha") {
+      for (let rx = rel(x, conjunto, L); x && rx.modo !== "ficha"; rx = x ? rel(x, conjunto, L) : rx) {
         if (vistos.has(x.id)) return { error: "Las relaciones forman un círculo: revisa los números." };
         vistos.add(x.id);
-        x = c().grupos.find((y) => numeroG(y) === Number(x.relacion.destino));
+        x = c().grupos.find((y) => numeroG(y) === Number(rx.destino));
       }
-      const L = enElLote();
+      if (!L) L = enElLote();
       const ya = primerColorEnLote(d, L);
-      if (!ya && !d.incluir) return { error: `La publicación ${n} no está marcada para añadir: márcala o elige otra.` };
+      if (!ya && sel && !sel.has(d.id)) return { error: `Va con la publicación ${n}, que no está seleccionada ni en el lote: selecciónala también o elige otra.` };
+      if (!ya && !sel && !d.incluir && !(conjunto?.solo && relacion.modelo)) return { error: `La publicación ${n} no está marcada para añadir: márcala o elige otra.` };
       if (ya && !ctx.editable(ya.ficha)) return { error: `La publicación ${n} ya está guardada: relaciona esta en «Novedades y diferencias» después de añadirla.` };
       return { destino: d };
     }
@@ -717,6 +736,229 @@
       const color = e.fichas[0]?.colores[0];
       return color ? existente(color, e.desc, true, L) : null;
     }
+
+    // ------------------------------------------------------------------ agrupación por modelo (etapa 24)
+    /* Antes de crear fichas, las publicaciones del mismo modelo se proponen como COLORES de una ficha. Nada se fusiona:
+       cada publicación sigue siendo un color con su mensaje, su procedencia, sus fotos (en su orden), sus tallas, su precio
+       del proveedor con su condición, su venta y lo corregido a mano.
+       - A (automática): mismo modelo, marca y público, sin importar mayúsculas, espacios, signos ni formato.
+       - B (automática): nombres que confirmaste como el mismo modelo para el PROVEEDOR de la entrega (equivalencias).
+       - C (solo propuesta): parecidos sin confirmar; nunca se unen solos. Confirmar une estas publicaciones y, con
+         proveedor, lo recuerda como equivalencia para las próximas revisiones.
+       Lo que distingue modelos nunca se ignora (números, HIGH/MID/LOW, versiones, público): ver texto-proveedor.js.
+       Quedan fuera, cada una en su ficha como antes: una relación decidida a mano, una «separada» de su modelo, una
+       cuya foto ya está relacionada con el inventario (se resuelve en «Novedades y diferencias») y lo no clasificado
+       como calzado. Por revisar (no se añaden hasta decidirlo): la MISMA foto que otra publicación del modelo (puede ser
+       una actualización y no otro color) y lo que superaría el máximo de colores por zapatilla.
+       La ficha la abre la primera publicación del modelo que ya esté en el lote; si no hay, la primera de la selección
+       (o de las marcadas «Incluir»). Seleccionar 3 de 8 añade esas 3: las otras 5 no se tocan. */
+    const agrupacion = () => { const st = c(); if (!st.agrupacion) st.agrupacion = agrupacionVacia(); return st.agrupacion; };
+    let pase = 0;            // cambia con cada acción y cada pintado: lo calculado en el mismo pase se reutiliza
+    let memo = { pase: -1 };
+    const nuevoPase = () => { pase += 1; };
+    function enPase(clave, calcular) {
+      if (memo.pase !== pase || memo.lote !== lote() || memo.version !== T.version) memo = { pase, lote: lote(), version: T.version, porL: new WeakMap() };
+      if (!(clave in memo)) memo[clave] = calcular();
+      return memo[clave];
+    }
+    // Lo calculado con un estado concreto del lote (L): cambia en cuanto se añade algo.
+    function enL(L, clave, calcular) {
+      enPase("", () => null);
+      if (!memo.porL.has(L)) memo.porL.set(L, new Map());
+      const m = memo.porL.get(L);
+      if (!m.has(clave)) m.set(clave, calcular());
+      return m.get(clave);
+    }
+    const nombreModelo = (n) => `${[n.marca, n.modelo].filter(Boolean).map(ctx.mayus).join(" · ") || "Sin nombre"}${n.publico ? ` · ${ctx.textoPublico(n.publico)}` : ""}`;
+    const nombreDe = (L) => ({ marca: L.marca || "", modelo: L.modelo || "", publico: L.publico || "" });
+    // Huellas exactas de las fotos de una publicación (las que tienen su archivo comprobado).
+    const exactasDe = (g) => g.piezas.filter((x) => x.rol !== "fuera").map((x) => estadoPieza(T.piezas.get(x.id)).archivo?.exacta).filter(Boolean);
+
+    // Equivalencias de nombres guardadas en este navegador (IndexedDB «modelos»): por proyecto y usuario, y por proveedor.
+    let equiv = { ambito: undefined, lista: [], error: "", leida: false, oyendo: false };
+    function asegurarEquivalencias() {
+      const ambito = ctx.ambito() || null;
+      if (equiv.ambito === ambito) return;
+      const oyendo = equiv.oyendo;
+      equiv = { ambito, lista: [], error: "", leida: false, oyendo };
+      if (!ambito || !ctx.almacenOk() || !ctx.almacen().leerModelos) { equiv.leida = true; return; }
+      if (!oyendo) {
+        equiv.oyendo = true;
+        // Otra pestaña cambió las equivalencias de este proyecto y usuario: se vuelven a leer.
+        ctx.almacen().escuchar((d) => { if (d?.tipo === "modelos" && d.ambito === equiv.ambito) { equiv.ambito = undefined; asegurarEquivalencias(); } });
+      }
+      const mio = equiv;
+      ctx.almacen().leerModelos(ambito).then((l) => {
+        if (equiv !== mio) return;
+        mio.lista = l.map(ctx.texto().equivalenciaLimpia).filter(Boolean);
+        mio.leida = true;
+        nuevoPase();
+        if (c() && T.listo && T.lote === lote()) repintar();
+      }, () => { if (equiv === mio) { mio.error = "No pudimos leer las equivalencias de modelos de este navegador: confirma las propuestas en esta revisión."; mio.leida = true; } });
+    }
+    const proveedor = () => ctx.novedades().proveedorActual();
+    const equivalenciasDe = (p) => (p ? equiv.lista.filter((e) => e.proveedor === p) : []);
+    async function escribirEquivalencias({ poner = [], quitar = [] }) {
+      if (!equiv.ambito || !ctx.almacenOk() || !ctx.almacen().guardarModelos) throw new Error("sin-almacen");
+      await ctx.almacen().guardarModelos(equiv.ambito, { poner, quitar });
+      const fuera = new Set([...quitar, ...poner.map((e) => e.id)]);
+      equiv.lista = [...equiv.lista.filter((e) => !fuera.has(e.id)), ...poner];
+      ctx.almacen().avisar({ tipo: "modelos", ambito: equiv.ambito });
+      ctx.novedades().recargarModelos?.(); // la exportación de la memoria las lleva
+      nuevoPase();
+    }
+
+    function modelos() { return enPase("modelos", calcularModelos); }
+    /* { porGrupo: Map(id → grupo de modelo), grupos: [...], propuestas: [...], fuera: Map(id → motivo) }.
+       Un grupo de modelo: { id, miembros: [{ g, nombre, ident, canon, eq }], nivel, motivo, principal, dudas: Map(id → motivo) }. */
+    function calcularModelos() {
+      const st = c();
+      const ag = agrupacion();
+      const tp = ctx.texto();
+      const eqs = equivalenciasDe(proveedor());
+      const separadas = new Set(ag.separadas);
+      const items = [];
+      const fuera = new Map();
+      for (const g of st.grupos) {
+        if (eliminada(g) || !visible(g) || tipoDe(g).tipo !== "calzado") continue;
+        const m = mensajePrincipal(g);
+        if (!m || (g.propuesta && !g.desc)) continue;
+        const nombre = nombreDe(leerTexto(m.texto));
+        const ident = tp.identidadModelo(nombre);
+        if (!ident.marca && !ident.modelo) continue;
+        if (g.relacion.modo !== "ficha") { fuera.set(g.id, "relacion"); continue; }
+        if (separadas.has(g.id)) { fuera.set(g.id, "separada"); continue; }
+        const rec = exactasDe(g).map((x) => ctx.novedades().reconocerFoto(x)).find(Boolean);
+        if (rec) { fuera.set(g.id, "inventario"); continue; }
+        const s = tp.segunEquivalencias(ident, eqs);
+        items.push({ g, nombre, ident, canon: s ? s.identidad : ident, eq: s ? s.equivalencia : null });
+      }
+      // Uniones: por la misma identidad (A, o B a través de la equivalencia) y por lo confirmado en esta revisión.
+      /* Cada grupo lleva los públicos CONOCIDOS de todos sus miembros (y del nombre principal confirmado). Dos grupos solo
+         se unen si juntos nombran como mucho un público: Hombre, Dama y Unisex son productos distintos, también cuando el
+         paso intermedio es una publicación sin público. */
+      const padre = new Map(items.map((x) => [x.g.id, x.g.id]));
+      const publicos = new Map(items.map((x) => [x.g.id, new Set(x.canon.publico ? [x.canon.publico] : [])]));
+      const raiz = (id) => { let r = id; while (padre.get(r) !== r) r = padre.get(r); padre.set(id, r); return r; };
+      const unir = (a, b) => {
+        const x = raiz(a);
+        const y = raiz(b);
+        if (x === y) return true;
+        const juntos = new Set([...publicos.get(x), ...publicos.get(y)]);
+        if (juntos.size > 1) return false;
+        padre.set(y, x);
+        publicos.set(x, juntos);
+        return true;
+      };
+      const porClave = new Map();
+      for (const it of items) {
+        const k = it.canon.clave;
+        if (!k || it.canon.incompleta || !it.canon.publico) continue;
+        if (porClave.has(k)) unir(porClave.get(k), it.g.id); else porClave.set(k, it.g.id);
+      }
+      const porId = new Map(items.map((x) => [x.g.id, x]));
+      const confirmada = new Map(); // raíz → la unión confirmada más reciente que la toca
+      /* Uniones confirmadas (también las de un borrador o respaldo anterior): una que juntaría públicos distintos NO se
+         aplica y queda señalada para revisar; sus publicaciones siguen en sus grupos. */
+      const contradicciones = [];
+      const aplicadas = [];
+      ag.uniones.forEach((u, indice) => {
+        const ids = u.ids.filter((id) => porId.has(id));
+        if (ids.length < 2) return;
+        const juntos = new Set([...ids.flatMap((id) => [...publicos.get(raiz(id))]), ...(u.principal?.publico ? [u.principal.publico] : [])]);
+        if (juntos.size > 1) { contradicciones.push({ indice, union: u, ids, publicos: [...juntos] }); return; }
+        for (const id of ids.slice(1)) unir(ids[0], id);
+        if (u.principal?.publico) publicos.get(raiz(ids[0])).add(u.principal.publico);
+        aplicadas.push(u);
+      });
+      for (const u of aplicadas) { const id = u.ids.find((x) => porId.has(x)); if (id) confirmada.set(raiz(id), u); }
+      const juntos = new Map();
+      for (const it of items) { const r = raiz(it.g.id); if (!juntos.has(r)) juntos.set(r, []); juntos.get(r).push(it); }
+      const maxColores = ctx.comun().LIM.colores;
+      const otroColor = new Set(ag.otroColor);
+      const grupos = [];
+      const porGrupo = new Map();
+      for (const [r, miembros] of juntos) {
+        miembros.sort((a, b) => numeroG(a.g) - numeroG(b.g));
+        const u = confirmada.get(raiz(r)) || null;
+        const eq = miembros.find((x) => x.eq)?.eq || null;
+        const distintos = new Set(miembros.map((x) => x.ident.clave)).size > 1;
+        const nivel = u ? "confirmada" : eq && distintos ? "B" : "A";
+        const principal = u?.principal || eq?.principal || miembros[0].nombre;
+        const motivo = nivel === "confirmada" ? `Unión confirmada por ti en esta revisión${u.motivo ? ` (${u.motivo})` : ""}.`
+          : nivel === "B" ? `Equivalencia confirmada para este proveedor: ${[...new Set(miembros.map((x) => nombreModelo(x.nombre)))].map((t) => `«${t}»`).join(" = ")}.`
+            : "Mismo modelo, marca y público (sin importar mayúsculas, espacios ni signos).";
+        // Público del grupo: el único conocido entre sus miembros y su nombre principal ("" si ninguno lo dice).
+        const conocidos = [...publicos.get(raiz(r))];
+        const cl = { id: miembros[0].g.id, miembros, nivel, motivo, principal, publico: conocidos.length === 1 ? conocidos[0] : "", dudas: new Map() };
+        if (miembros.length > 1) {
+          // La misma foto que otra publicación del modelo: no se convierte sola en otro color.
+          const vistas = new Map();
+          for (const x of miembros) {
+            const propias = exactasDe(x.g);
+            const antes = propias.map((h) => vistas.get(h)).find(Boolean);
+            if (antes && !otroColor.has(x.g.id)) cl.dudas.set(x.g.id, `Trae la misma foto que la publicación ${numeroG(antes)} del mismo modelo: puede ser una actualización (otro precio o entrega) y no otro color. Decide si es otro color, sepárala o elimina de la revisión la que no corresponda.`);
+            for (const h of propias) if (!vistas.has(h)) vistas.set(h, x.g);
+          }
+          // Máximo de colores por zapatilla (el mismo del catálogo): lo que no cabe se dice, no se trunca.
+          const activos = miembros.filter((x) => !cl.dudas.has(x.g.id));
+          for (const x of activos.slice(maxColores)) cl.dudas.set(x.g.id, `Este modelo tiene ${activos.length} publicaciones y una zapatilla admite hasta ${maxColores} colores: separa esta en otra ficha o quita publicaciones del modelo.`);
+        }
+        for (const x of miembros) porGrupo.set(x.g.id, cl);
+        grupos.push(cl);
+      }
+      grupos.sort((a, b) => numeroG(a.miembros[0].g) - numeroG(b.miembros[0].g));
+      // Propuestas (C): un representante por grupo; nunca se unen sin confirmarlo.
+      const distintos = new Set(ag.distintos);
+      const propuestas = [];
+      // El representante se compara con el público del GRUPO (no solo el de su primera publicación).
+      const reps = grupos.map((cl) => ({ cl, ident: tp.conPublico(cl.miembros[0].canon, cl.publico) }));
+      for (let i = 0; i < reps.length; i += 1) {
+        for (let j = i + 1; j < reps.length; j += 1) {
+          const a = reps[i];
+          const b = reps[j];
+          if (!compatibles(a.cl, b.cl)) continue;
+          if (a.ident.marca !== b.ident.marca && !a.ident.palabras.includes(b.ident.marca) && !b.ident.palabras.includes(a.ident.marca)) continue;
+          const k = parDe(a.cl, b.cl);
+          if (distintos.has(k)) continue;
+          const r = tp.compararModelos(a.ident, b.ident);
+          if (r.nivel) propuestas.push({ id: `${a.cl.id}~${b.cl.id}`, a: a.cl, b: b.cl, motivo: r.motivo, clave: k });
+        }
+      }
+      return { porGrupo, grupos, propuestas, fuera, contradicciones };
+    }
+    // ¿Dos grupos (y, si se da, un nombre principal) nombran como mucho un público? Hombre, Dama y Unisex no se mezclan.
+    const publicosGrupo = (cl) => ctx.texto().publicosDe([...cl.miembros.map((x) => x.canon), cl.principal]);
+    const compatibles = (a, b, principal = null) => ctx.texto().publicosDe([...publicosGrupo(a), ...publicosGrupo(b), ...(principal ? [principal.publico] : [])].map((publico) => ({ publico }))).length <= 1;
+    // Clave de una pareja de modelos (para «Son modelos distintos»): sus identidades, ordenadas.
+    const parDe = (a, b) => [a.miembros[0].canon.clave || a.miembros[0].ident.modelo, b.miembros[0].canon.clave || b.miembros[0].ident.modelo].sort().join("~");
+    // Análisis de una publicación como ficha propia (sin su agrupación): para elegir quién abre la ficha.
+    const comoFicha = (g, L) => enL(L, `propio|${g.id}`, () => analisis(g, L, null, { propio: true }));
+    let conjuntos = new WeakMap();
+    let siguienteConjunto = 0;
+    const idConjunto = (s) => { if (!conjuntos.has(s)) conjuntos.set(s, ++siguienteConjunto); return conjuntos.get(s); };
+    /* Quién abre la ficha del modelo: la primera publicación del modelo que ya está en el lote (en una ficha editable); si
+       no hay, la primera que se pueda añadir de la selección (o de las marcadas «Incluir», o esta misma). */
+    function liderDe(cl, conjunto, g, L) {
+      const activos = cl.miembros.map((x) => x.g).filter((x) => !cl.dudas.has(x.id));
+      const enLote = enL(L, `lote|${cl.id}`, () => activos.find((x) => { const ya = primerColorEnLote(x, L); return ya && ctx.editable(ya.ficha); }) || null);
+      if (enLote) return enLote;
+      if (conjunto?.solo) return g;
+      const puede = (x) => !comoFicha(x, L).bloqueos.length;
+      if (conjunto) return enL(L, `sel|${cl.id}|${idConjunto(conjunto)}`, () => { const pool = activos.filter((x) => conjunto.has(x.id)); return pool.find(puede) || pool[0] || null; }) || g;
+      const base = enL(L, `incluir|${cl.id}`, () => activos.filter((x) => x.incluir).find(puede) || null);
+      return !base || (numeroG(g) < numeroG(base) && puede(g)) ? g : base;
+    }
+    /* La relación con la que se añade una publicación: la decidida a mano o, si es parte de un modelo con varias
+       publicaciones, «otro color de la misma zapatilla que» la que abre su ficha. */
+    function rel(g, conjunto = null, L = null) {
+      if (g.relacion.modo !== "ficha") return g.relacion;
+      const cl = modelos().porGrupo.get(g.id);
+      if (!cl || cl.miembros.length < 2 || cl.dudas.has(g.id)) return g.relacion;
+      const lider = liderDe(cl, conjunto, g, L || enPase("L", enElLote));
+      return lider === g ? g.relacion : { modo: "color", destino: String(numeroG(lider)), modelo: cl.id };
+    }
+    const soloDe = (g) => Object.assign(new Set([g.id]), { solo: true });
     const fechaCorta = new Intl.DateTimeFormat("es-CO", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
     const dia = (iso) => fechaCorta.format(new Date(`${iso}T00:00:00Z`));
     const hora = (h) => { const [a, b] = h.split(":").map(Number); return `${a % 12 || 12}:${String(b).padStart(2, "0")} ${a < 12 ? "a. m." : "p. m."}`; };
@@ -767,6 +1009,8 @@
     // ------------------------------------------------------------------ pintar
     function pintar() {
       asegurarT();
+      nuevoPase();
+      asegurarEquivalencias();
       const st = estado();
       const s = nodo("section", "editor-seccion importador-pdf importador-chat");
       s.id = "imp-chat";
@@ -817,6 +1061,16 @@
     /* Barra de acciones: en el pie del diálogo (fuera del área que se desplaza), así está a mano en cualquier punto de
        la revisión sin tapar nada. Lleva lo incluido y «Añadir al lote (N)», un resumen de lo bloqueado, la selección
        para gestionar y el último resultado. */
+    /* En pantallas estrechas el botón muestra la forma corta («Añadir listas (N)»); su nombre accesible y su texto
+       completo siguen siendo los largos (la barra dice antes «N seleccionadas · M listas…»). */
+    function largoCorto(b, antes, largo, despues) {
+      b.setAttribute("aria-label", b.textContent);
+      // Un solo elemento dentro del botón: el espacio entre elementos flexibles del botón no separa las palabras.
+      const texto = nodo("span");
+      texto.append(antes, nodo("span", "importador-chat-barra-largo", largo), despues);
+      b.replaceChildren(texto);
+      return b;
+    }
     function pintarBarraPie() {
       const hueco = document.getElementById("importador-chat-barra-hueco");
       if (!hueco) return;
@@ -840,20 +1094,35 @@
       // Una fila: qué hay (o el último aviso), la selección para gestionar y «Añadir al lote (N)».
       const incluidas = k.filas.filter((x) => x.g.incluir && !x.hecho).length;
       const elegidas = [...T.grupos].filter((id) => filas.some((x) => x.g.id === id)).length;
-      const cuenta = `${plural(incluidas, "incluida", "incluidas")} en el lote${k.bloqueados.length ? ` · ${k.bloqueados.length} por decidir (${k.bloqueados.slice(0, 4).map((x) => numeroG(x.g)).join(", ")}${k.bloqueados.length > 4 ? "…" : ""})` : ""}${elegidas ? ` · ${plural(elegidas, "seleccionada", "seleccionadas")}` : ""}`;
+      const sel = elegidas ? seleccionActual(k) : null;
+      const cuenta = sel
+        ? `${plural(sel.filas.length, "seleccionada", "seleccionadas")} · ${plural(sel.listas.length, "lista", "listas")} · ${plural(sel.pendientes.length, "pendiente", "pendientes")} · ${sel.hechas.length} ya ${sel.hechas.length === 1 ? "incorporada" : "incorporadas"}${sel.listas.length ? ` → ${resultadoDe(sel.listas)}` : ""}`
+        : `${plural(incluidas, "incluida", "incluidas")} en el lote${k.bloqueados.length ? ` · ${k.bloqueados.length} por decidir (${k.bloqueados.slice(0, 4).map((x) => numeroG(x.g)).join(", ")}${k.bloqueados.length > 4 ? "…" : ""})` : ""}`;
       const texto = nodo("p", `importador-chat-barra-texto${T.aviso || T.resultado ? " importador-chat-barra-aviso" : ""}`, T.aviso || T.resultado?.texto || cuenta);
       texto.id = "imp-chat-barra-estado";
       texto.setAttribute("role", "status");
       if (T.aviso || T.resultado) texto.title = cuenta;
       barra.append(texto);
       if (T.resultado?.fichas.length && !T.aviso) barra.append(boton("Ver en el lote", "chat-ver-lote", "boton boton-secundario boton-mini"));
-      if (k.bloqueados.length) barra.append(boton("Ver la primera por decidir", "chat-ver-bloqueada", "boton boton-texto boton-mini"));
+      if (sel?.pendientes.length) barra.append(boton(`Ver pendientes (${sel.pendientes.length})`, "chat-ver-pendiente", "boton boton-texto boton-mini"));
+      else if (!sel && k.bloqueados.length) barra.append(boton("Ver la primera por decidir", "chat-ver-bloqueada", "boton boton-texto boton-mini"));
       if (!elegidas) {
         const todo = boton(`Seleccionar todo: ${plural(filas.length, "publicación", "publicaciones")} de esta vista`, "chat-sel-todo", "boton boton-secundario boton-mini");
         if (!filas.length) todo.setAttribute("aria-disabled", "true");
         barra.append(todo);
-      } else barra.append(boton("Quitar selección", "chat-sel-limpiar", "boton boton-texto boton-mini"), boton(`Eliminar seleccionadas (${elegidas})`, "chat-sel-eliminar", "boton boton-secundario boton-mini"));
+      } else barra.append(boton("Quitar selección", "chat-sel-limpiar", "boton boton-texto boton-mini"), largoCorto(boton(`Eliminar seleccionadas (${elegidas})`, "chat-sel-eliminar", "boton boton-secundario boton-mini"), "Eliminar ", "seleccionadas ", `(${elegidas})`));
       if (st.deshacer.length) barra.append(boton("Deshacer la eliminación", "chat-deshacer", "boton boton-texto boton-mini"));
+      // Con selección, la acción principal añade SOLO las seleccionadas listas (las marcas «Incluir» de otras no cuentan).
+      if (sel) {
+        const b = largoCorto(boton(`Añadir seleccionadas listas (${sel.listas.length})`, "chat-anadir-seleccion", "boton boton-principal boton-compacto"), "Añadir ", "seleccionadas ", `listas (${sel.listas.length})`);
+        b.id = "imp-chat-anadir-seleccion";
+        barra.classList.add("con-seleccion");
+        b.setAttribute("aria-describedby", "imp-chat-barra-estado");
+        // Sin listas sigue respondiendo: explica los motivos (no es solo un botón apagado con un cero).
+        if (!sel.listas.length || T.leyendo || T.anadiendo) b.setAttribute("aria-disabled", "true");
+        barra.append(b);
+        return barra;
+      }
       const b = boton(`Añadir al lote (${k.listos.length})`, "chat-anadir", "boton boton-principal boton-compacto");
       b.id = "imp-chat-anadir";
       b.setAttribute("aria-describedby", "imp-chat-barra-estado imp-chat-elegidas");
@@ -970,6 +1239,49 @@
       const listos = filas.filter((r) => r.g.incluir && r.listo);
       return { filas, todas, excluidas: todas.filter(excluida), listos, bloqueados: filas.filter((r) => r.g.incluir && r.bloqueos.length && !r.hecho) };
     }
+    /* La selección de la vista (también lo no pintado por «Mostrar más»), analizada como un conjunto: listas (se pueden
+       preparar en el lote ya), pendientes (con su motivo) y ya incorporadas. Una publicación que va con otra cuenta como
+       lista solo si esa otra está en el lote o también está lista en la selección. No se toca ninguna marca. */
+    function seleccionActual(k = resumen()) {
+      const st = c();
+      const filas = k.filas.filter((x) => T.grupos.has(x.g.id) && enVista(x, st.vista));
+      const conjunto = new Set(filas.map((x) => x.g.id));
+      const L = enElLote();
+      // Con relación (a mano o por su modelo), el análisis depende de lo que se añade junto: se rehace con la selección.
+      const rs = filas.map((x) => (x.R.modo === "ficha" && !x.modelo ? x : analisis(x.g, L, conjunto)));
+      const porId = new Map(rs.map((x) => [x.g.id, x]));
+      // Dependencias: si la publicación de la que depende no se va a poder añadir, esta tampoco (se explica).
+      for (let cambio = true; cambio;) {
+        cambio = false;
+        for (const x of rs) {
+          if (!x.listo || x.R.modo === "ficha") continue;
+          const d = destinoDe(x.g, conjunto, x.R, L).destino;
+          const dx = d ? porId.get(d.id) : null;
+          if (d && !primerColorEnLote(d, L) && dx && !dx.listo) {
+            x.listo = false;
+            x.bloqueos = [...x.bloqueos, `Va con la publicación ${numeroG(d)}, que tiene algo por resolver: resuélvela primero.`];
+            cambio = true;
+          }
+        }
+      }
+      const hechas = rs.filter((x) => x.hecho);
+      const listas = rs.filter((x) => !x.hecho && x.listo);
+      const pendientes = rs.filter((x) => !x.hecho && !x.listo);
+      return { filas: rs, porId, conjunto, listas, pendientes, hechas };
+    }
+    // Lo que crearían unas publicaciones listas: fichas nuevas, colores y fotos («1 ficha nueva, 8 colores y 9 fotos»).
+    function resultadoDe(listas) {
+      const sum = (k) => listas.reduce((n, x) => n + x[k], 0);
+      const fichas = sum("nuevasFichas");
+      return `${plural(fichas, "ficha nueva", "fichas nuevas")}, ${plural(sum("nuevosColores"), "color", "colores")} y ${plural(sum("fotos"), "foto", "fotos")}`;
+    }
+    // Por qué no se puede añadir una publicación (para los pendientes de la selección).
+    const motivoDe = (x) => x.bloqueos[0] || (x.guardada ? "Su ficha ya está guardada: usa «Novedades y diferencias»." : x.avisos[0] || "No tiene nada nuevo que añadir.");
+    function resumenMotivos(pendientes) {
+      const cuenta = new Map();
+      for (const x of pendientes) { const m = motivoDe(x).replace(/\d+/g, "n"); cuenta.set(m, (cuenta.get(m) || 0) + 1); }
+      return [...cuenta].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([m, n]) => `${n} · ${m}`).join(" / ");
+    }
     // La selección (para gestionar) se limita a lo que se ve: no quedan elegidas publicaciones de otra vista o día.
     function podarSeleccion() {
       const st = c();
@@ -1003,6 +1315,9 @@
       p.id = "imp-chat-periodo";
       p.setAttribute("role", "status");
       partes.push(p);
+      // Etapa 24: publicaciones del mismo modelo, propuestas y equivalencias del proveedor.
+      const agrupadas = pintarModelos();
+      if (agrupadas) partes.push(agrupadas);
       // 3. Vistas.
       partes.push(grupoBotones("Qué publicaciones ver", ...VISTAS.map(([v, etiqueta]) => {
         const b = boton(`${etiqueta} (${r.filas.filter((x) => enVista(x, v)).length})`, "chat-vista", `boton boton-compacto ${st.vista === v ? "boton-principal" : "boton-secundario"}`, { vista: v });
@@ -1029,7 +1344,9 @@
       // 4. Lista.
       const ol = nodo("ol", "importador-pdf-lista importador-chat-lista");
       ol.setAttribute("aria-label", "Publicaciones del chat");
-      for (const x of filas.slice(0, st.mostrar)) ol.append(pintarGrupo(x));
+      // Las seleccionadas se pintan con su análisis de la selección (sus relaciones cuentan con las demás seleccionadas).
+      const sel = T.grupos.size ? seleccionActual(r) : null;
+      for (const x of filas.slice(0, st.mostrar)) ol.append(pintarGrupo(sel?.porId.get(x.g.id) || x));
       if (!filas.length) partes.push(nodo("p", "campo-ayuda", "No hay publicaciones en esta vista con el periodo y los remitentes elegidos."));
       partes.push(ol);
       if (filas.length > st.mostrar) partes.push(boton(`Mostrar ${Math.min(PAGINA, filas.length - st.mostrar)} más (quedan ${filas.length - st.mostrar})`, "chat-mas", "boton boton-secundario"));
@@ -1047,6 +1364,170 @@
       elegidas.setAttribute("role", "status");
       partes.push(elegidas);
       return partes;
+    }
+    // ---- agrupación por modelo (etapa 24)
+    const MODELOS_PAGINA = 8;
+    const fotosDe = (g) => estructura(g).usables.length;
+    function importesDe(g) {
+      const m = mensajePrincipal(g);
+      return m ? ctx.pdf().leerImportes(m.texto.split("\n")).map((x) => ({ ...x, condicion: ctx.texto().limpiarLinea(String(x.condicion)) })) : [];
+    }
+    const precioCorto = (x) => `${ctx.formatoPesos(x.importe)}${x.general ? "" : ` (${x.condicion.toLocaleLowerCase("es")}, condicionado)`}`;
+    function pintarModelos() {
+      const M = modelos();
+      const varios = M.grupos.filter((cl) => cl.miembros.length > 1);
+      const p = proveedor();
+      const eqs = equivalenciasDe(p);
+      if (!varios.length && !M.propuestas.length && !eqs.length && !equiv.error && !M.contradicciones.length) return null;
+      const d = nodo("details", "importador-original importador-chat-modelos");
+      d.id = "imp-chat-modelos";
+      d.open = T.modelosAbierto ?? true;
+      const publicaciones = varios.reduce((n, cl) => n + cl.miembros.length, 0);
+      const s = nodo("summary", "", `Agrupación por modelo: ${varios.length ? `${plural(publicaciones, "publicación", "publicaciones")} → ${plural(varios.length, "ficha", "fichas")} con varios colores` : "ningún modelo repetido"}${M.propuestas.length ? ` · ${plural(M.propuestas.length, "propuesta por confirmar", "propuestas por confirmar")}` : ""}`);
+      if (M.propuestas.length) s.append(" ", nodo("span", "importador-revisar", "Revisar"));
+      d.append(s, nodo("p", "campo-ayuda", "Las publicaciones del mismo modelo se añaden como colores de una sola ficha. Cada una conserva su mensaje, sus fotos, sus tallas y su precio del proveedor (nunca se copia el de otra). Se agrupan solas las que tienen el mismo modelo, marca y público, y las que confirmaste como equivalentes para este proveedor; lo parecido solo se propone. El precio y las tallas no deciden el modelo."));
+      if (equiv.error) d.append(nodo("p", "editor-nota", equiv.error));
+      // Decisiones que juntarían públicos distintos (p. ej. de un borrador anterior): no se aplican y se revisan aquí.
+      if (M.contradicciones.length) {
+        const caja = nodo("div", "importador-chat-contradicciones");
+        caja.id = "imp-chat-contradicciones";
+        caja.setAttribute("role", "group");
+        caja.setAttribute("aria-label", "Uniones que no se aplican");
+        for (const x of M.contradicciones) {
+          const p2 = nodo("p", "editor-nota", `No se aplica una unión confirmada antes (publicaciones ${x.ids.map((id) => numeroG(grupo(id))).join(", ")}): juntaría públicos distintos (${x.publicos.map(ctx.textoPublico).join(" y ")}). Cada publicación sigue en su grupo. `);
+          p2.prepend(nodo("span", "importador-revisar", "Revisar"), " ");
+          p2.append(boton("Quitar esa unión", "chat-union-quitar", "boton boton-texto boton-mini", { indice: String(x.indice), ids: x.ids.join(",") }));
+          caja.append(p2);
+        }
+        d.append(caja);
+      }
+      if (varios.length) {
+        const ol = nodo("ol", "importador-chat-modelos-lista");
+        ol.setAttribute("aria-label", "Modelos agrupados");
+        const ver = T.modelosVer || MODELOS_PAGINA;
+        for (const cl of varios.slice(0, ver)) ol.append(pintarModelo(cl));
+        d.append(ol);
+        if (varios.length > ver) d.append(boton(`Mostrar ${Math.min(MODELOS_PAGINA, varios.length - ver)} modelos más (quedan ${varios.length - ver})`, "chat-modelos-mas", "boton boton-secundario boton-compacto"));
+      }
+      if (M.propuestas.length) {
+        const ol = nodo("ol", "importador-chat-modelos-lista");
+        ol.setAttribute("aria-label", "Propuestas por confirmar");
+        for (const x of M.propuestas.slice(0, T.propuestasVer || MODELOS_PAGINA)) ol.append(pintarPropuestaModelo(x, p));
+        d.append(nodo("p", "importador-chat-sub", "Parecidos sin confirmar (no se unen solos):"), ol);
+        if (M.propuestas.length > (T.propuestasVer || MODELOS_PAGINA)) d.append(boton(`Mostrar más propuestas (quedan ${M.propuestas.length - (T.propuestasVer || MODELOS_PAGINA)})`, "chat-propuestas-mas", "boton boton-secundario boton-compacto"));
+      }
+      d.append(pintarEquivalencias(eqs, p));
+      return d;
+    }
+    function pintarModelo(cl) {
+      const li = nodo("li", `importador-chat-modelo${cl.dudas.size ? " es-dudosa" : ""}`);
+      li.id = `imp-chat-modelo-${cl.id}`;
+      const activos = cl.miembros.filter((x) => !cl.dudas.has(x.g.id));
+      const L = enPase("L", enElLote);
+      const h = nodo("h5", "importador-chat-modelo-titulo", nombreModelo(cl.principal));
+      h.id = `${li.id}-titulo`;
+      h.tabIndex = -1;
+      li.setAttribute("aria-labelledby", h.id);
+      const fotos = activos.reduce((n, x) => n + fotosDe(x.g), 0);
+      const enLote = activos.map((x) => primerColorEnLote(x.g, L)).find(Boolean);
+      li.append(h, nodo("p", "importador-chat-modelo-cuenta", `${plural(cl.miembros.length, "publicación", "publicaciones")} → 1 ficha con ${plural(activos.length, "color propuesto", "colores propuestos")} · ${plural(fotos, "foto", "fotos")}${cl.dudas.size ? ` · ${cl.dudas.size} por revisar` : ""}${enLote ? ` · ya en la ficha ${ctx.numero(enLote.ficha)}` : ""}`),
+        nodo("p", "campo-ayuda", cl.motivo));
+      const ol = nodo("ol", "importador-chat-variantes");
+      ol.setAttribute("aria-label", `Colores propuestos de ${nombreModelo(cl.principal)}`);
+      let n = 0;
+      for (const x of cl.miembros) {
+        const duda = cl.dudas.get(x.g.id);
+        if (!duda) n += 1;
+        const fila = nodo("li", `importador-chat-variante${duda ? " es-dudosa" : ""}`);
+        const pieza = x.g.piezas.find((y) => y.rol !== "fuera");
+        const e = pieza ? estadoPieza(T.piezas.get(pieza.id)) : null;
+        fila.append(pintarMini(e?.archivo && e.estado !== "error" ? e.archivo.id : null, `Publicación ${numeroG(x.g)}`));
+        const L2 = leerTexto(mensajePrincipal(x.g).texto);
+        const importes = importesDe(x.g);
+        const precios = importes.length ? importes.map(precioCorto).join(" · ") : L2.precios.length ? L2.precios.map(ctx.formatoPesos).join(" · ") : "sin precio";
+        const datos = nodo("div", "importador-chat-variante-datos");
+        const nombre = L2.color ? ctx.mayus(L2.color) : "";
+        datos.append(nodo("p", "importador-chat-dato", `${duda ? "Por revisar" : `Color ${n}`}${nombre ? ` · ${nombre}` : " · sin nombre de color (por revisar)"} · publicación ${numeroG(x.g)}`),
+          nodo("p", "importador-chat-dato", `Tallas: ${L2.tallas.length ? L2.tallas.join(", ") : "por revisar"} · Precio del proveedor: ${precios} · ${plural(fotosDe(x.g), "foto", "fotos")}${cl.miembros.length > 1 && nombreModelo(x.nombre) !== nombreModelo(cl.principal) ? ` · publicada como «${nombreModelo(x.nombre)}»` : ""}`));
+        if (duda) datos.append(nodo("p", "editor-nota", duda));
+        const acciones = nodo("div", "editor-botones");
+        const ver = boton("Ver publicación", "chat-modelo-ver", "boton boton-texto boton-mini", { grupo: x.g.id });
+        ver.setAttribute("aria-label", `Ver la publicación ${numeroG(x.g)}`);
+        const separar = boton("Separar", "chat-modelo-separar", "boton boton-texto boton-mini", { grupo: x.g.id });
+        separar.setAttribute("aria-label", `Separar la publicación ${numeroG(x.g)} de este modelo (otra ficha)`);
+        acciones.append(ver, separar);
+        if (duda && /misma foto/.test(duda)) { const otro = boton("Es otro color", "chat-modelo-otro-color", "boton boton-secundario boton-mini", { grupo: x.g.id }); otro.setAttribute("aria-label", `La publicación ${numeroG(x.g)} es otro color del modelo`); acciones.prepend(otro); }
+        datos.append(acciones);
+        fila.append(datos);
+        ol.append(fila);
+      }
+      const pie = nodo("div", "editor-botones");
+      const deshacerB = boton("Deshacer la agrupación", "chat-modelo-deshacer", "boton boton-secundario boton-mini", { modelo: cl.id });
+      deshacerB.setAttribute("aria-label", `Deshacer la agrupación de ${nombreModelo(cl.principal)}: cada publicación, en su propia ficha`);
+      pie.append(deshacerB);
+      li.append(ol, pie);
+      return li;
+    }
+    // Nombres distintos con los que llegan las publicaciones de un modelo (para elegir el principal).
+    const nombresDe = (cl) => [...new Map(cl.miembros.map((x) => [x.ident.clave || nombreModelo(x.nombre), x.nombre])).values()];
+    function pintarPropuestaModelo(x, p) {
+      const li = nodo("li", "importador-chat-modelo es-dudosa");
+      li.id = `imp-chat-propuesta-${x.id.replace("~", "-")}`;
+      const a = nombreModelo(x.a.principal);
+      const b = nombreModelo(x.b.principal);
+      const h = nodo("h5", "importador-chat-modelo-titulo", `¿Mismo modelo? «${a}» (${plural(x.a.miembros.length, "publicación", "publicaciones")}) y «${b}» (${plural(x.b.miembros.length, "publicación", "publicaciones")})`);
+      h.id = `${li.id}-titulo`;
+      h.tabIndex = -1;
+      li.setAttribute("aria-labelledby", h.id);
+      const fotos = nodo("div", "importador-chat-comparar");
+      for (const cl of [x.a, x.b]) {
+        const g = cl.miembros[0].g;
+        const pieza = g.piezas.find((y) => y.rol !== "fuera");
+        const e = pieza ? estadoPieza(T.piezas.get(pieza.id)) : null;
+        fotos.append(pintarMini(e?.archivo && e.estado !== "error" ? e.archivo.id : null, `Publicación ${numeroG(g)}`));
+      }
+      li.append(h, nodo("p", "campo-ayuda", `${x.motivo} Las tallas y el precio no cuentan: compara las fotos. Hasta confirmarlo, cada uno es su propia ficha.`), fotos);
+      const nombres = opcionesPrincipal(x);
+      const elegido = T.principal?.[x.id] ?? principalPorDefecto(nombres);
+      const f = nodo("fieldset", "editor-opciones");
+      f.append(nodo("legend", "", "Nombre principal de la ficha"));
+      const lista = nodo("div", "editor-opciones-lista");
+      nombres.forEach((n, i) => lista.append(radio(`${li.id}-principal`, String(i), nombreModelo(n), i === Number(elegido), { chatPrincipal: x.id })));
+      f.append(lista);
+      li.append(f);
+      li.append(nodo("p", "campo-ayuda", p ? `Al unirlas se recuerda la equivalencia para el proveedor «${ctx.novedades().nombreProveedor(p)}» (solo ese proveedor; puedes quitarla después). No cambia fichas ya añadidas ni guardadas.` : "Con el Perfil general no hay proveedor: la unión vale solo para esta revisión. Elige un perfil de proveedor (o el proveedor en «Novedades y diferencias») para recordarla."));
+      const fila = nodo("div", "editor-botones");
+      fila.append(boton("Unir: es el mismo modelo", "chat-modelo-unir", "boton boton-secundario boton-compacto", { propuesta: x.id }), boton("Son modelos distintos", "chat-modelo-distintos", "boton boton-texto boton-compacto", { propuesta: x.id }));
+      li.append(fila);
+      return li;
+    }
+    function pintarEquivalencias(eqs, p) {
+      const d = nodo("details", "importador-original");
+      d.id = "imp-chat-equivalencias";
+      const quien = p ? `«${ctx.novedades().nombreProveedor(p)}»` : "";
+      d.append(nodo("summary", "", p ? `Equivalencias de nombres de ${quien} (${eqs.length})` : "Equivalencias de nombres (sin proveedor)"));
+      if (!p) { d.append(nodo("p", "campo-ayuda", "Las equivalencias son de un proveedor: con el Perfil general no se usan ni se guardan, para no mezclar proveedores.")); return d; }
+      if (!eqs.length) { d.append(nodo("p", "campo-ayuda", `Todavía no hay equivalencias para ${quien}. Se crean al confirmar una propuesta.`)); return d; }
+      d.append(nodo("p", "campo-ayuda", "Solo para este proveedor y en este navegador. Quitar o cambiar una equivalencia no toca las fichas ya añadidas al lote ni las guardadas. Reconocer un nombre no identifica un color de tu inventario."));
+      const ul = nodo("ul", "importador-chat-nombres");
+      for (const e of eqs) {
+        const li = nodo("li");
+        li.append(nodo("p", "importador-chat-dato", `«${nombreModelo(e.principal)}» (principal) = ${e.alternativas.map((n) => `«${nombreModelo(n)}»`).join(", ")}`));
+        const est = ctx.texto().estadoEquivalencia(e);
+        if (est.contradictoria) { const n = nodo("p", "editor-nota", `Mezcla públicos distintos (${est.publicos.map(ctx.textoPublico).join(" y ")}): no se aplica. Quita el nombre que no corresponde o la equivalencia.`); n.prepend(nodo("span", "importador-revisar", "Revisar"), " "); li.append(n); li.classList.add("es-revisar"); }
+        else if (est.sinPublico.length) li.append(nodo("p", "campo-ayuda", `${est.sinPublico.map((n) => `«${nombreModelo(n)}»`).join(", ")} no ${est.sinPublico.length === 1 ? "dice" : "dicen"} el público: no se usa para agrupar solo (se confirma en la revisión).`));
+        const fila = nodo("div", "editor-botones");
+        e.alternativas.forEach((n, i) => {
+          const usar = boton(`Usar «${nombreModelo(n)}» como principal`, "chat-equiv-principal", "boton boton-texto boton-mini", { equiv: e.id, indice: String(i) });
+          const quitar = boton(`Quitar «${nombreModelo(n)}»`, "chat-equiv-quitar-nombre", "boton boton-texto boton-mini", { equiv: e.id, indice: String(i) });
+          fila.append(usar, quitar);
+        });
+        fila.append(boton("Quitar la equivalencia", "chat-equiv-quitar", "boton boton-secundario boton-mini", { equiv: e.id }));
+        li.append(fila);
+        ul.append(li);
+      }
+      d.append(ul);
+      return d;
     }
     function pintarFormato() {
       const st = c();
@@ -1192,6 +1673,15 @@
       const texto = desc || (g.piezas.length === 1 ? textoPropio(T.piezas.get(g.piezas[0].id)) : null);
       if (texto) li.append(nodo("p", "importador-fragmento-texto", texto.texto));
       if (L && !g.propuesta) li.append(nodo("p", "importador-pdf-datos", datosLeidos(m)));
+      // Etapa 24: su agrupación por modelo (o por qué no se agrupa).
+      const fueraModelo = modelos().fuera.get(g.id);
+      if (r.modelo) li.append(pintarEnModelo(r));
+      else if (fueraModelo === "separada") {
+        const p = nodo("p", "importador-chat-procedencia", "Separada de su modelo: se añade como otra ficha. ");
+        p.id = `${id}-modelo`;
+        p.append(boton("Volver a agrupar", "chat-modelo-reagrupar", "boton boton-texto boton-mini", { grupo: g.id }));
+        li.append(p);
+      } else if (fueraModelo === "inventario") li.append(nodo("p", "importador-chat-procedencia", "No se agrupa por modelo: su foto ya está relacionada con tu inventario y se resuelve en «Novedades y diferencias»."));
       if (g.piezas.length) li.append(pintarPiezas(r));
       const detalles = nodo("div", "importador-chat-detalles");
       const original = nodo("details", "importador-original");
@@ -1212,7 +1702,7 @@
       if (r.guardada) li.append(nodo("p", "editor-nota", "Su ficha ya está guardada y hay fotografías nuevas: añádela como entrada nueva y en «Novedades y diferencias» elige «Añadir otra fotografía a un color existente»."));
       if ((r.repetida && !r.enLote) || r.guardada || g.repetir) li.append(casilla(`${id}-repetir`, "Añadirla de todas formas como entrada nueva", g.repetir, { chatRepetir: g.id }));
       if (r.completar) li.append(nodo("p", "editor-nota", `Ya está en el lote y ahora hay ${plural(r.completar, "fotografía más", "fotografías más")}: usa «Completar en el lote» o «Añadir al lote».`));
-      if (r.bloqueos.length && !r.hecho && (g.incluir || g.propuesta || T.intento === g.id)) {
+      if (r.bloqueos.length && !r.hecho && (g.incluir || g.propuesta || T.intento === g.id || T.grupos.has(g.id))) {
         const ul = nodo("ul", "importador-chat-bloqueos");
         ul.id = `${id}-bloqueos`;
         for (const b of r.bloqueos) ul.append(nodo("li", "", b));
@@ -1232,6 +1722,18 @@
       fila.append(excluir, quitar);
       li.append(fila);
       return li;
+    }
+    function pintarEnModelo(r) {
+      const { g, R } = r;
+      const cl = r.modelo;
+      const p = nodo("p", "importador-chat-procedencia importador-chat-en-modelo");
+      p.id = `imp-chat-${g.id}-modelo`;
+      const nombre = `«${nombreModelo(cl.principal)}» (${plural(cl.miembros.length, "publicación", "publicaciones")})`;
+      p.append(cl.dudas.has(g.id) ? `Modelo ${nombre}: por revisar antes de añadirla. `
+        : R.modo === "color" ? `Va como otro color en la ficha de la publicación ${R.destino}: modelo ${nombre}. `
+          : `Agrupada por modelo ${nombre}: añadidas juntas forman una ficha, con un color por publicación. `);
+      p.append(boton("Ver el modelo", "chat-modelo-ir", "boton boton-texto boton-mini", { modelo: cl.id }), " ", boton("Separar de su modelo", "chat-modelo-separar", "boton boton-texto boton-mini", { grupo: g.id }));
+      return p;
     }
     // «Excluidos»: lo que no es una zapatilla, compacto, con su motivo y la forma de restaurarlo.
     function pintarExcluidos(lista) {
@@ -1405,7 +1907,10 @@
       if (el && (el.getBoundingClientRect().bottom < arriba || el.getBoundingClientRect().top > arriba + caja.clientHeight)) el = null;
       // Primero una publicación (lo que se mira); si no hay ninguna a la vista, una sección del importador.
       const visibleEn = (n) => n.getBoundingClientRect().bottom > arriba + 4 && n.getBoundingClientRect().top < arriba + caja.clientHeight;
-      if (!el) el = [...document.querySelectorAll("#imp-chat .importador-chat-grupo")].find(visibleEn) || [...caja.children].find(visibleEn) || null;
+      // La primera que EMPIEZA dentro del área (lo que se está leyendo); la que solo asoma arriba puede cambiar de alto.
+      const grupos = [...document.querySelectorAll("#imp-chat .importador-chat-grupo")];
+      const empiezaEn = (n) => n.getBoundingClientRect().top >= arriba - 1 && n.getBoundingClientRect().top < arriba + caja.clientHeight;
+      if (!el) el = grupos.find(empiezaEn) || grupos.find(visibleEn) || [...caja.children].find(visibleEn) || null;
       if (!el) return { caja, scroll: caja.scrollTop };
       const vecinas = [el.nextElementSibling?.id, el.previousElementSibling?.id].filter(Boolean);
       return { caja, id: el.id, y: el.getBoundingClientRect().top - arriba, vecinas, scroll: caja.scrollTop };
@@ -1571,16 +2076,42 @@
       }
       if (!color.ventaManual && !String(color.venta).trim()) color.revisar.add("venta");
     }
+    // Nombre principal de un modelo agrupado (elegido por ti): cuenta como corregido a mano en la ficha.
+    function ponerNombre(f, n) {
+      if (!n) return;
+      if (n.marca) { f.marca = ctx.mayus(n.marca); f.editados.add("marca"); f.revisar.delete("marca"); }
+      if (n.modelo) { f.modelo = ctx.mayus(n.modelo); f.editados.add("modelo"); f.revisar.delete("modelo"); }
+      if (n.publico) { f.publico = n.publico; f.editados.add("publico"); f.revisar.delete("publico"); ctx.aplicarRegla(f); }
+    }
     /* Sin «solo»: todas las incluidas y listas. Con «solo» (id de un grupo): SOLO esa publicación (sus relaciones ya
        confirmadas se validan en su análisis); las marcas y decisiones de las demás no se tocan. */
-    async function anadir({ solo = "" } = {}) {
+    async function anadir({ solo = "", seleccion = false } = {}) {
       asegurarT();
+      nuevoPase();
+      marca("inicio");
       if (T.anadiendo || T.leyendo || ctx.ocupado() || !T.listo) { mensaje("Espera a que termine el proceso en curso.", "aviso"); return; }
       const r = resumen();
       let listos = r.listos;
-      if (solo) {
+      let conjunto = null; // ids que se añaden juntos (selección): sus relaciones se validan entre ellos
+      let sel = null;
+      if (seleccion) {
+        sel = seleccionActual(r);
+        if (!sel.filas.length) { T.aviso = "No hay publicaciones seleccionadas en esta vista."; repintar(); return; }
+        if (!sel.listas.length) {
+          T.aviso = sel.pendientes.length
+            ? `Ninguna seleccionada se puede añadir todavía: ${plural(sel.pendientes.length, "pendiente", "pendientes")} (${resumenMotivos(sel.pendientes)}). Usa «Ver pendientes» para resolverlas.`
+            : `Las ${sel.filas.length} seleccionadas ya están en el lote: no hay nada nuevo que añadir.`;
+          mensaje(T.aviso, "aviso");
+          repintar();
+          return;
+        }
+        listos = sel.listas;
+        conjunto = new Set(listos.map((x) => x.g.id));
+      } else if (solo) {
         const g = grupo(solo);
-        const a = g && !eliminada(g) ? analisis(g) : null;
+        // Sola: con su modelo solo si la ficha del modelo ya está en el lote (si no, abre ella la ficha).
+        conjunto = g ? soloDe(g) : null;
+        const a = g && !eliminada(g) ? analisis(g, enElLote(), conjunto) : null;
         if (!a) return;
         if (!a.listo) {
           T.intento = g.id;
@@ -1641,19 +2172,35 @@
         k.faltan = [...new Set([...k.faltan, ...listas.map(clavePieza)])];
         encolar(ref, listas, previas);
       };
-      for (const x of [...listos].sort((a, b) => orden[a.g.relacion.modo] - orden[b.g.relacion.modo])) {
+      // Primero lo que no depende de nada y después cada relación tras la publicación de la que depende.
+      const L0 = enElLote();
+      const profundidad = (g, vistos = new Set()) => {
+        const R = rel(g, conjunto, L0);
+        if (R.modo === "ficha" || vistos.has(g.id)) return 0;
+        vistos.add(g.id);
+        const d = destinoDe(g, conjunto, R, L0).destino;
+        return d ? 1 + profundidad(d, vistos) : 0;
+      };
+      const clave0 = new Map(listos.map((x) => [x.g, [profundidad(x.g), orden[rel(x.g, conjunto, L0).modo]]]));
+      const sinAnadir = [];
+      let sinLugar = 0; // colores que no caben en la ficha de su modelo (máximo de colores por zapatilla)
+      for (const x of [...listos].sort((a, b) => clave0.get(a.g)[0] - clave0.get(b.g)[0] || clave0.get(a.g)[1] - clave0.get(b.g)[1] || numeroG(a.g) - numeroG(b.g))) {
         const { g, e } = x;
         const L = enElLote();
-        const d = g.relacion.modo === "ficha" ? null : destinoDe(g).destino;
+        // La relación se vuelve a calcular con el lote de AHORA: la que abre la ficha de su modelo ya puede estar dentro.
+        const R = rel(g, conjunto, L);
+        const d = R.modo === "ficha" ? null : destinoDe(g, conjunto, R, L).destino;
         const ref = d ? colorDeGrupo.get(d.id) || primerColorEnLote(d, L) : null;
-        if (d && (!ref || !ctx.editable(ref.ficha))) continue;
-        if (g.relacion.modo === "foto") {
+        // Una relación sin su destino en el lote no se convierte en otra zapatilla: queda sin añadir y se dice.
+        if (R.modo !== "ficha" && (!d || !ref || !ctx.editable(ref.ficha))) { sinAnadir.push(g); continue; }
+        if (R.modo === "foto") {
           const piezas = e.usables.filter((p) => !L.fotos.has(clavePieza(p)));
           sumar(ref, piezas, g);
           colorDeGrupo.set(g.id, ref);
           preparados.push({ g, color: ref.color });
           continue;
         }
+        let lleno = false;
         e.fichas.forEach((fila, nf) => {
           let f = nf === 0 && ref ? ref.ficha : null;
           let base = f ? f.colores[0] : null;
@@ -1666,7 +2213,8 @@
               return;
             }
             const enFicha = Boolean(f) && ctx.editable(f);
-            if (enFicha && f.colores.length >= ctx.comun().LIM.colores) { noCaben.push(...color.piezas); return; }
+            // El máximo de colores por zapatilla (el del catálogo): el color no se crea y la publicación queda pendiente.
+            if (enFicha && f.colores.length >= ctx.comun().LIM.colores) { sinLugar += 1; lleno = true; return; }
             let nuevo;
             const primero = !enFicha;
             if (primero) {
@@ -1679,25 +2227,36 @@
             // La descripción propia de una foto manda; si no, la del grupo (solo para el primer color de cada zapatilla).
             const texto = color.propia || (primero || i === 0 ? e.desc : null);
             llenar(f, nuevo, { texto, base, piezas: color.piezas, desc: e.desc, otros: [...(i === 0 ? g.otras.map((m) => T.porId.get(m)) : []), ...(e.desc && !color.propia ? [e.desc] : [])].filter(Boolean), primero });
+            // Etapa 24: la ficha que abre un modelo agrupado toma el nombre principal elegido (equivalencia o unión
+            // confirmada) como corrección a mano. Solo al crearla: cambiar después la regla no toca esta ficha.
+            if (primero && nf === 0 && i === 0 && x.modelo && x.modelo.nivel !== "A") ponerNombre(f, x.modelo.principal);
             if (primero) base = nuevo;
             if (nf === 0 && i === 0) colorDeGrupo.set(g.id, { ficha: f, color: nuevo });
             preparados.push({ g, color: nuevo });
             encolar({ ficha: f, color: nuevo }, color.piezas.filter(disponible));
           });
         });
+        // Sin lugar para su color y sin nada añadido: sigue pendiente (con su marca y su selección), no se da por tratada.
+        if (lleno && !preparados.some((y) => y.g === g)) { sinAnadir.push(g); continue; }
         g.repetir = false;
         g.incluir = false;
       }
-      for (const x of listos) { x.g.incluir = false; }
+      // Solo las tratadas por ESTA acción dejan de estar marcadas o seleccionadas; las demás conservan sus marcas.
+      const tratadas = listos.filter((x) => !sinAnadir.includes(x.g));
+      for (const x of tratadas) { x.g.incluir = false; if (seleccion) T.grupos.delete(x.g.id); }
       const nuevas = creadas.filter((f) => f !== vacia);
       if (l.destinos && nuevas.length) l.avisoDestinos = `${nuevas.length === 1 ? "La ficha" : "Las fichas"} ${ctx.listaNumeros(nuevas)} ${nuevas.length === 1 ? "es nueva y no está elegida" : "son nuevas y no están elegidas"} para los ajustes: márcalas si quieres ajustarlas.`;
       T.anadiendo.total = trabajos.reduce((n, t) => n + t.piezas.length, 0);
       // Sin ir a las fichas: se informa y «Ver en el lote» lleva a ellas si se quiere.
-      T.resultado = { texto: `Se ${creadas.length === 1 ? "añadió 1 zapatilla" : `añadieron ${creadas.length} zapatillas`} al lote (${plural(new Set(preparados.map((x) => x.color)).size, "color", "colores")})${solo ? ` desde la publicación ${numeroG(grupo(solo))}` : ""}. Nada se guardó en Supabase.`,
+      const quedan = sel ? sel.pendientes.length + sinAnadir.length : 0;
+      const lugar = sinLugar ? ` ${plural(sinLugar, "color no cabe", "colores no caben")} en la ficha de su modelo (máximo ${ctx.comun().LIM.colores} colores por zapatilla): ${sinLugar === 1 ? "su publicación sigue pendiente" : "sus publicaciones siguen pendientes"}.` : "";
+      T.resultado = { texto: `Se ${creadas.length === 1 ? "añadió 1 zapatilla" : `añadieron ${creadas.length} zapatillas`} al lote (${plural(new Set(preparados.map((x) => x.color)).size, "color", "colores")}${T.anadiendo.total ? `, ${plural(T.anadiendo.total, "foto", "fotos")}` : ""})${solo ? ` desde la publicación ${numeroG(grupo(solo))}` : sel ? ` desde ${plural(tratadas.length, "publicación seleccionada", "publicaciones seleccionadas")}` : ""}.${quedan ? ` ${plural(quedan, "sigue pendiente", "siguen pendientes")} y ${quedan === 1 ? "seleccionada" : "seleccionadas"}: «Ver pendientes».` : ""}${sel?.hechas.length ? ` ${sel.hechas.length} ya ${sel.hechas.length === 1 ? "estaba" : "estaban"} en el lote: no se repitió.` : ""}${lugar} Nada se guardó en Supabase.`,
         fichas: [...creadas, ...preparados.map((x) => lote().fichas.find((f) => f.colores.includes(x.color)))].filter(Boolean).map((f) => f.clave) };
+      marca("datos");
       pintarTodoQuieto();
+      marca("pintado");
       const colores = new Set(preparados.map((x) => x.color)).size;
-      mensaje(`Se ${creadas.length === 1 ? "añadió 1 zapatilla" : `añadieron ${creadas.length} zapatillas`} al lote (${plural(colores, "color", "colores")}). ${T.anadiendo.total ? `Sus fotos (${T.anadiendo.total}) se leen y optimizan ahora.` : ""}${noCaben.length ? ` ${plural(noCaben.length, "foto no cabe", "fotos no caben")} en su color (máximo ${maxFotos}): siguen en la revisión.` : ""} Nada se guardó en Supabase.`, noCaben.length ? "aviso" : "ok");
+      mensaje(`Se ${creadas.length === 1 ? "añadió 1 zapatilla" : `añadieron ${creadas.length} zapatillas`} al lote (${plural(colores, "color", "colores")}). ${T.anadiendo.total ? `Sus fotos (${T.anadiendo.total}) se leen y optimizan ahora.` : ""}${noCaben.length ? ` ${plural(noCaben.length, "foto no cabe", "fotos no caben")} en su color (máximo ${maxFotos}): siguen en la revisión.` : ""}${lugar} Nada se guardó en Supabase.`, noCaben.length || sinLugar ? "aviso" : "ok");
       const ok = await ctx.guardarBorrador();
       if (lote() !== l) return;
       // Preparada: solo con el borrador guardado (si no, no hay nada que recuperar).
@@ -1746,7 +2305,7 @@
             t.color.fotos.push(item);
             t.color.chat.faltan = t.color.chat.faltan.filter((x) => x !== k);
             ref.ficha.pendiente = null;
-            await ctx.procesarFotos(ref.ficha, t.color, [item]);
+            await ctx.procesarFotos(ref.ficha, t.color, [item], { diferido: true });
             mio.anadiendo.hechas += 1;
             if (T === mio) pintarAvance();
             await ceder();
@@ -1755,8 +2314,11 @@
       } finally {
         const quedan = l.fichas.reduce((n, f) => n + f.colores.reduce((m, x) => m + (x.chat?.faltan.length || 0), 0), 0);
         mio.anadiendo = null;
+        // Los repintados agrupados que quedaban (cada 150 ms) los cubre el repintado final: no llegan después.
+        ctx.soltarRepintados();
         if (lote() === l) {
           if ($("#importador")?.open) pintarTodoQuieto();
+          marca("fotos");
           ctx.guardarBorrador();
           if (sinEspacio) mensaje(`Se alcanzó el máximo de ${maximo} fotos por color: ${plural(sinEspacio, "fotografía quedó fuera", "fotografías quedaron fuera")} (siguen en la revisión, sin añadir). Quita fotos de ese color para hacerles lugar y usa «Completar en el lote», o sigue sin ellas con «Seguir sin esas fotos» en la ficha.${quedan ? " Mientras tanto la ficha no se guarda ni se actualiza." : ""}`, "aviso");
           else if (quedan) mensaje(`Quedan ${plural(quedan, "fotografía por añadir", "fotografías por añadir")}: continúa con «Completar en el lote».`, "aviso");
@@ -1845,6 +2407,93 @@
       h?.scrollIntoView({ block: "center" });
       h?.focus({ preventScroll: true });
     }
+    // ---- agrupación por modelo: decisiones
+    // Separar de su modelo (cada una en su propia ficha). Con «cl», es deshacer la agrupación entera.
+    function separarDeModelo(ids, cl = null) {
+      const ag = agrupacion();
+      const s = new Set(ids);
+      ag.separadas = [...new Set([...ag.separadas, ...ids])];
+      ag.uniones = ag.uniones.map((u) => ({ ...u, ids: u.ids.filter((id) => !s.has(id)) })).filter((u) => u.ids.length > 1);
+      ag.otroColor = ag.otroColor.filter((id) => !s.has(id));
+      const g = grupo(ids[0]);
+      T.aviso = cl ? `Agrupación deshecha: las ${ids.length} publicaciones de «${nombreModelo(cl.principal)}» se añadirán cada una en su propia ficha. «Volver a agrupar» en cada publicación lo revierte.`
+        : `Publicación ${numeroG(g)} separada de su modelo: se añadirá como otra ficha.`;
+      T.ancla = "";
+      repintar();
+      document.getElementById(cl ? "imp-chat-modelos" : `imp-chat-${g.id}-titulo`)?.focus({ preventScroll: true });
+    }
+    function irAModelo(id) {
+      const varios = modelos().grupos.filter((cl) => cl.miembros.length > 1);
+      const i = varios.findIndex((cl) => cl.id === id);
+      if (i < 0) return;
+      T.modelosAbierto = true;
+      if (i >= (T.modelosVer || MODELOS_PAGINA)) T.modelosVer = i + 1;
+      repintar();
+      const h = document.getElementById(`imp-chat-modelo-${id}-titulo`);
+      h?.scrollIntoView({ block: "center" });
+      h?.focus({ preventScroll: true });
+    }
+    /* Nombres que se pueden elegir como principal al unir dos grupos. Si juntos nombran un público, solo los nombres con
+       ese público (el principal decide el público de la ficha: nunca uno sin público si el grupo ya lo sabe). */
+    function opcionesPrincipal(x) {
+      const todos = [...new Map([...nombresDe(x.a), x.a.principal, ...nombresDe(x.b), x.b.principal].map((n) => [nombreModelo(n), n])).values()];
+      const conocido = ctx.texto().publicosDe([...publicosGrupo(x.a), ...publicosGrupo(x.b)].map((publico) => ({ publico })))[0] || "";
+      const con = conocido ? todos.filter((n) => n.publico === conocido) : todos;
+      return con.length ? con : todos;
+    }
+    const principalPorDefecto = (nombres) => nombres.reduce((m, n, i) => (n.modelo.length > nombres[m].modelo.length ? i : m), 0);
+    function unirModelos(pid) {
+      // Se comprueba con el estado de AHORA (la propuesta pudo pintarse antes de otra unión o de otro cambio).
+      const x = modelos().propuestas.find((y) => y.id === pid);
+      if (!x) { T.aviso = "Esa propuesta ya no está disponible: la revisión cambió (otra unión, una separación o un público). Revisa las propuestas actuales."; T.modelosAbierto = true; repintar(); return; }
+      const nombres = opcionesPrincipal(x);
+      const elegido = nombres[Number(T.principal?.[pid] ?? principalPorDefecto(nombres))] || nombres[0];
+      if (!compatibles(x.a, x.b, elegido)) { T.aviso = `No se unieron: juntarían públicos distintos (${publicosGrupo(x.a).concat(publicosGrupo(x.b), elegido.publico ? [elegido.publico] : []).filter((v, i, l) => v && l.indexOf(v) === i).map(ctx.textoPublico).join(" y ")}). Hombre, Dama y Unisex son productos distintos.`; repintar(); return; }
+      const ids = [...x.a.miembros, ...x.b.miembros].map((m) => m.g.id);
+      const ag = agrupacion();
+      ag.uniones.push({ ids, principal: { ...elegido }, motivo: x.motivo.slice(0, 200) });
+      ag.separadas = ag.separadas.filter((id) => !ids.includes(id));
+      const p = proveedor();
+      T.aviso = `Unidas: ${plural(ids.length, "publicación", "publicaciones")} → 1 ficha «${nombreModelo(elegido)}», un color por publicación.${p ? "" : " Sin proveedor: vale solo para esta revisión."}`;
+      T.modelosAbierto = true;
+      repintar();
+      if (p) recordarEquivalencia(p, elegido, nombres);
+    }
+    // Recuerda (o amplía) la equivalencia del proveedor: una sola por modelo, con el nombre principal elegido.
+    async function recordarEquivalencia(p, principal, nombres) {
+      const tp = ctx.texto();
+      const claves = new Set(nombres.map((n) => tp.identidadModelo(n).clave));
+      const previas = equivalenciasDe(p).filter((e) => [e.principal, ...e.alternativas].some((n) => claves.has(tp.identidadModelo(n).clave)));
+      const conocido = tp.publicosDe([principal, ...nombres])[0] || "";
+      const todos = [...nombres, ...previas.flatMap((e) => [e.principal, ...e.alternativas])].filter((n) => !conocido || n.publico === conocido);
+      const ahora = new Date().toISOString();
+      const nueva = { id: previas[0]?.id || `m-${ctx.uuid()}`, proveedor: p, principal, alternativas: todos, creado: previas[0]?.creado || ahora, revisado: ahora };
+      // Una regla que mezclaría públicos (con una equivalencia previa de otro público) no se guarda: se dice.
+      if (tp.publicosDe([principal, ...todos, ...previas.flatMap((x) => [x.principal, ...x.alternativas])]).length > 1) { T.aviso = `${T.aviso} No se recordó la equivalencia: el proveedor ya tiene una con otro público para estos nombres. Revísala en «Equivalencias de nombres».`; repintar(); return; }
+      const e = tp.equivalenciaLimpia(nueva);
+      if (!e) { T.aviso = `${T.aviso} No se recuerda como equivalencia: el otro nombre no dice el público (la unión vale para esta revisión).`; repintar(); return; }
+      if (!previas.length && equivalenciasDe(p).length >= tp.LIMITES_EQUIVALENCIA.porProveedor) { T.aviso = `${T.aviso} No se recordó la equivalencia: este proveedor ya tiene ${tp.LIMITES_EQUIVALENCIA.porProveedor}. Quita alguna que ya no uses.`; repintar(); return; }
+      try {
+        await escribirEquivalencias({ poner: [e], quitar: previas.slice(1).map((x) => x.id) });
+        T.aviso = `${T.aviso} Equivalencia recordada para «${ctx.novedades().nombreProveedor(p)}».`;
+      } catch {
+        T.aviso = `${T.aviso} No se pudo recordar la equivalencia en este navegador: la unión vale para esta revisión.`;
+      }
+      if (c()) repintar();
+    }
+    async function cambiarEquivalencia(accion, id, i) {
+      const e = equiv.lista.find((x) => x.id === id);
+      if (!e) return;
+      const nueva = { ...e, alternativas: [...e.alternativas], revisado: new Date().toISOString() };
+      if (accion === "chat-equiv-principal" && nueva.alternativas[i]) [nueva.principal, nueva.alternativas[i]] = [nueva.alternativas[i], nueva.principal];
+      if (accion === "chat-equiv-quitar-nombre") nueva.alternativas.splice(i, 1);
+      const quitar = accion === "chat-equiv-quitar" || !nueva.alternativas.length;
+      try {
+        await escribirEquivalencias(quitar ? { quitar: [id] } : { poner: [ctx.texto().equivalenciaLimpia(nueva)].filter(Boolean) });
+        T.aviso = quitar ? `Equivalencia de «${nombreModelo(e.principal)}» quitada: esos nombres ya no se agrupan solos (las fichas ya añadidas no cambian).` : `Equivalencia de «${nombreModelo(nueva.principal)}» corregida (las fichas ya añadidas no cambian).`;
+      } catch { T.aviso = "No se pudo cambiar la equivalencia en este navegador: vuelve a intentarlo."; }
+      if (c()) { repintar(); document.getElementById("imp-chat-equivalencias")?.setAttribute("open", ""); }
+    }
     async function llevarPdf(id) {
       const a = archivo(id);
       if (!a || T.leyendo) return;
@@ -1879,8 +2528,10 @@
         if (ref?.color.chat && ctx.editable(ref.ficha)) { ref.color.chat.omitidas = [...new Set([...ref.color.chat.omitidas, ...ref.color.chat.faltan])]; ref.color.chat.faltan = []; ref.ficha.errores = []; ctx.repintarFicha(ref.ficha); if (c()) repintar(); if (ctx.novedades().abierto()) ctx.novedades().repintarLuego(0); }
         return true;
       }
+      if (accion === "chat-condicion-usar") { usarCondicion(lote()?.fichas.find((f) => f.clave === b.dataset.ficha)); return true; }
       if (!c()) return true;
       asegurarT();
+      nuevoPase();
       const st = c();
       T.ancla = b.closest(".importador-chat-grupo")?.id || "";
       if (accion !== "chat-ver-lote") { T.aviso = ""; if (accion !== "chat-mas" && accion !== "chat-vista") T.resultado = null; }
@@ -1914,6 +2565,17 @@
           if (inactivo && (T.leyendo || T.anadiendo)) mensaje("Espera a que termine el proceso en curso.", "aviso"); else anadir();
           break;
         case "chat-anadir-una": if (g) anadir({ solo: g.id }); break;
+        case "chat-anadir-seleccion": anadir({ seleccion: true }); break;
+        case "chat-ver-pendiente": {
+          // Recorre las pendientes de la selección, una tras otra (navegación expresa).
+          const pend = seleccionActual().pendientes;
+          if (!pend.length) break;
+          const i = pend.findIndex((x) => x.g.id === T.ultimaPendiente);
+          const x = pend[(i + 1) % pend.length];
+          T.ultimaPendiente = x.g.id;
+          enfocar(x.g);
+          break;
+        }
         case "chat-eliminar-una": if (g) eliminar([g.id]); break;
         case "chat-excluir": if (g) { g.tipo = "otro"; g.incluir = false; T.grupos.delete(g.id); T.aviso = `Publicación ${numeroG(g)} excluida: no es una zapatilla. Está en «Excluidos», donde puedes restaurarla.`; repintar(); } break;
         case "chat-restaurar": if (g) { g.tipo = "calzado"; T.aviso = `Publicación ${numeroG(g)} restaurada como zapatilla.`; T.ancla = ""; repintar(); } break;
@@ -1922,7 +2584,9 @@
         case "chat-deshacer": deshacer(); break;
         case "chat-ver-bloqueada": { const x = resumen().bloqueados[0]; if (x) enfocar(x.g); break; }
         case "chat-ver-lote": {
-          const f = (T.resultado?.fichas || []).map((k) => document.getElementById(`imp-${k}`)).find(Boolean);
+          // En un lote paginado, «Ver en el lote» pasa a la página de la primera ficha añadida.
+          const k0 = (T.resultado?.fichas || []).find((k) => lote().fichas.some((f) => f.clave === k));
+          const f = k0 ? ctx.mostrarFicha(k0) : null;
           f?.scrollIntoView({ block: "start" });
           f?.querySelector("h3, [tabindex='-1']")?.focus({ preventScroll: true });
           break;
@@ -1943,6 +2607,31 @@
         case "chat-sel-excluir": for (const id of T.grupos) { const x = grupo(id); if (x) { x.tipo = "otro"; x.incluir = false; } } T.grupos.clear(); repintar(); break;
         case "chat-describir": T.descriptivos.add(b.dataset.mensaje); if (!st.grupos.some((x) => x.desc === b.dataset.mensaje)) st.grupos.push(grupoNuevo({ desc: b.dataset.mensaje, origen: "texto", tipo: "revisar" })); tras(); break;
         case "chat-pdf": llevarPdf(b.dataset.archivo); break;
+        // Etapa 24: agrupación por modelo.
+        case "chat-modelo-separar": if (g) separarDeModelo([g.id]); break;
+        case "chat-modelo-reagrupar": if (g) { const ag = agrupacion(); ag.separadas = ag.separadas.filter((x) => x !== g.id); T.aviso = `Publicación ${numeroG(g)}: vuelve a agruparse con su modelo.`; tras(`imp-chat-${g.id}-titulo`); } break;
+        case "chat-modelo-deshacer": { const cl = modelos().grupos.find((x) => x.id === b.dataset.modelo); if (cl) separarDeModelo(cl.miembros.map((x) => x.g.id), cl); break; }
+        case "chat-modelo-otro-color": if (g) { agrupacion().otroColor.push(g.id); T.aviso = `Publicación ${numeroG(g)}: otro color del modelo aunque traiga la misma foto.`; repintar(); } break;
+        case "chat-modelo-ver": if (g) enfocar(g); break;
+        case "chat-modelo-ir": irAModelo(b.dataset.modelo); break;
+        case "chat-modelos-mas": T.modelosVer = (T.modelosVer || MODELOS_PAGINA) + MODELOS_PAGINA; repintar(); break;
+        case "chat-propuestas-mas": T.propuestasVer = (T.propuestasVer || MODELOS_PAGINA) + MODELOS_PAGINA; repintar(); break;
+        case "chat-modelo-unir": unirModelos(b.dataset.propuesta); break;
+        case "chat-modelo-distintos": {
+          const x = modelos().propuestas.find((y) => y.id === b.dataset.propuesta);
+          if (x) { agrupacion().distintos.push(x.clave); T.aviso = `«${nombreModelo(x.a.principal)}» y «${nombreModelo(x.b.principal)}» quedan como modelos distintos en esta revisión.`; repintar(); }
+          break;
+        }
+        case "chat-union-quitar": {
+          const ag = agrupacion();
+          const i = Number(b.dataset.indice);
+          // Solo si sigue siendo la misma unión (el estado pudo cambiar después de pintarla).
+          if (ag.uniones[i] && ag.uniones[i].ids.filter((id) => grupo(id)).join(",") === b.dataset.ids) { ag.uniones.splice(i, 1); T.aviso = "Unión contradictoria quitada: las publicaciones siguen cada una en su grupo."; }
+          T.modelosAbierto = true;
+          repintar();
+          break;
+        }
+        case "chat-equiv-quitar": case "chat-equiv-quitar-nombre": case "chat-equiv-principal": cambiarEquivalencia(accion, b.dataset.equiv, Number(b.dataset.indice)); break;
         case "chat-cerrar": st.cerrar = true; repintar(); $('[data-imp="chat-cerrar-no"]')?.focus(); break;
         case "chat-cerrar-no": st.cerrar = false; repintar(); $('[data-imp="chat-cerrar"]')?.focus(); break;
         case "chat-cerrar-si": cerrar(); break;
@@ -1956,6 +2645,7 @@
       const d = n.dataset;
       const propios = Object.keys(d).filter((k) => k.startsWith("chat"));
       if (!propios.length) return false;
+      nuevoPase();
       if (!c() || n.type === "file" || d.chatSelDestino) return true;
       asegurarT();
       const st = c();
@@ -1987,6 +2677,7 @@
       if (d.chatIncluir) { const g = grupo(d.chatIncluir); if (g) g.incluir = n.checked; repintar(); return true; }
       if (d.chatRepetir) { const g = grupo(d.chatRepetir); if (g) g.repetir = n.checked; repintar(); return true; }
       if (d.chatTipo) { const g = grupo(d.chatTipo); if (g) { g.tipo = n.value; if (n.value === "otro") { g.incluir = false; T.grupos.delete(g.id); T.aviso = `Publicación ${numeroG(g)} excluida: no es una zapatilla. Está en «Excluidos».`; T.ancla = ""; } } tras(n.id); return true; }
+      if (d.chatPrincipal) { T.principal = { ...(T.principal || {}), [d.chatPrincipal]: Number(n.value) }; return true; }
       if (d.chatRelacion) { const g = grupo(d.chatRelacion); if (g) g.relacion = { modo: n.value, destino: g.relacion.destino }; tras(n.id); return true; }
       if (d.chatRol) { const x = grupoDePieza(d.chatRol)?.piezas.find((y) => y.id === d.chatRol); if (x) x.rol = n.value; tras(n.id); return true; }
       if (d.chatElegir) { if (RE_ARCHIVO.test(n.value)) st.elegidos[d.chatElegir] = n.value; tras(n.id); return true; }
@@ -2021,6 +2712,13 @@
       // Eliminadas de la revisión y lo que se puede deshacer (los borradores anteriores no lo tienen).
       limpio.eliminados = [...new Set((Array.isArray(st.eliminados) ? st.eliminados : []).filter((x) => RE_GRUPO.test(String(x))))].slice(0, 50000);
       limpio.deshacer = (Array.isArray(st.deshacer) ? st.deshacer : []).slice(-10).map((u) => ({ ids: (Array.isArray(u?.ids) ? u.ids : []).filter((x) => RE_GRUPO.test(String(x))).slice(0, 50000) })).filter((u) => u.ids.length);
+      // Etapa 24: decisiones de la agrupación por modelo (los borradores anteriores no las tienen).
+      const ag = st.agrupacion && typeof st.agrupacion === "object" && !Array.isArray(st.agrupacion) ? st.agrupacion : {};
+      const idsGrupo = (v) => [...new Set((Array.isArray(v) ? v : []).filter((x) => RE_GRUPO.test(String(x))))].slice(0, 50000);
+      const nombreLimpio = (n) => (n && typeof n === "object" ? { marca: corto(n.marca, 120), modelo: corto(n.modelo, 120), publico: ["hombre", "dama", "unisex"].includes(n.publico) ? n.publico : "" } : null);
+      limpio.agrupacion = { separadas: idsGrupo(ag.separadas), otroColor: idsGrupo(ag.otroColor),
+        uniones: (Array.isArray(ag.uniones) ? ag.uniones : []).slice(0, 5000).map((u) => ({ ids: idsGrupo(u?.ids), principal: nombreLimpio(u?.principal), motivo: corto(u?.motivo, 200) })).filter((u) => u.ids.length > 1),
+        distintos: [...new Set((Array.isArray(ag.distintos) ? ag.distintos : []).filter((x) => typeof x === "string" && x.length <= 600))].slice(0, 5000) };
       const ids = new Set();
       limpio.archivos = (Array.isArray(st.archivos) ? st.archivos : []).slice(0, X().LIMITES.archivos).filter((a) => a && RE_ARCHIVO.test(String(a.id)) && !ids.has(a.id) && ids.add(a.id) && typeof a.nombre === "string" && Number.isInteger(a.bytes) && a.bytes >= 0)
         .map((a) => ({ id: a.id, ruta: corto(a.ruta, 500), nombre: a.nombre.slice(0, 300), bytes: a.bytes, crc: Number.isInteger(a.crc) ? a.crc : null, exacta: HEX64.test(String(a.exacta)) ? a.exacta : "", error: corto(a.error, 200) }));
@@ -2051,9 +2749,56 @@
        condicionado no se toma como el ordinario: queda vacío y «Revisar» (tampoco alimenta el precio de venta). */
     function alLeerTexto(f, color) {
       if (!color.chat) return;
-      color.chat.costes = ctx.pdf().leerImportes(color.texto.split("\n")).slice(0, 6).map((x) => ({ importe: x.importe, condicion: String(x.condicion).slice(0, 120), general: Boolean(x.general) }));
+      // La condición, sin emojis ni signos decorativos («precio al por mayor 🔥» → «precio al por mayor»).
+      color.chat.costes = ctx.pdf().leerImportes(color.texto.split("\n")).slice(0, 6).map((x) => ({ importe: x.importe, condicion: ctx.texto().limpiarLinea(String(x.condicion)).slice(0, 120), general: Boolean(x.general) }));
       const unico = color.chat.costes.length === 1 && !color.chat.costes[0].general ? color.chat.costes[0] : null;
       if (unico && !color.editados.has("proveedor")) { color.proveedor = ""; color.revisar.add("precio"); color.notas.push(`El único precio del mensaje, ${ctx.formatoPesos(unico.importe)}, es condicionado (${unico.condicion.toLocaleLowerCase("es")}): escríbelo si es el del proveedor.`); }
+    }
+    /* Etapa 24: varios colores de una ficha con un ÚNICO precio del proveedor y la MISMA condición («precio al por
+       mayor»): ninguno se toma solo como ordinario (sigue la decisión de la etapa 21), pero se puede elegir de una vez.
+       Cada color usa SU importe (100.000 y 95.000 siguen distintos); un precio escrito o elegido a mano no se toca, y
+       el de venta solo sigue un ajuste aplicado antes expresamente («Sumar al precio del proveedor»). */
+    function condicionComun(f) {
+      if (!f || !ctx.editable(f) || f.colores.length < 2) return null;
+      const porCondicion = new Map();
+      for (const color of f.colores) {
+        const k = color.chat?.costes;
+        if (!k || k.length !== 1 || k[0].general || color.editados.has("proveedor") || String(color.proveedor).trim()) continue;
+        const condicion = String(k[0].condicion || "").toLocaleLowerCase("es").trim();
+        if (!condicion) continue;
+        if (!porCondicion.has(condicion)) porCondicion.set(condicion, []);
+        porCondicion.get(condicion).push(color);
+      }
+      const [condicion, colores] = [...porCondicion].sort((a, b) => b[1].length - a[1].length)[0] || [];
+      return colores && colores.length >= 2 ? { condicion, colores } : null;
+    }
+    function pintarCondicionFicha(f) {
+      const x = condicionComun(f);
+      if (!x) return null;
+      const caja = nodo("div", "importador-coincidencia importador-chat-condicion");
+      caja.id = `imp-${f.clave}-condicion`;
+      caja.setAttribute("role", "group");
+      caja.setAttribute("aria-label", "Precio del proveedor con condición");
+      const lista = x.colores.map((color) => `${color.color.trim() || `color ${f.colores.indexOf(color) + 1}`}: ${ctx.formatoPesos(color.chat.costes[0].importe)}`).join(" · ");
+      caja.append(nodo("p", "", `${x.colores.length} colores traen un único precio del proveedor con la misma condición («${x.condicion}»): ${lista}. Si esa es la condición con la que compras, úsalo en todos: cada color conserva su importe (no se igualan) y los precios de venta escritos a mano no cambian.`),
+        boton(`Usar el precio «${x.condicion}» de cada color (${x.colores.length})`, "chat-condicion-usar", "boton boton-secundario boton-mini", { ficha: f.clave }));
+      return caja;
+    }
+    function usarCondicion(f) {
+      const x = condicionComun(f);
+      if (!x || ctx.guardandoLote()) return;
+      for (const color of x.colores) {
+        color.proveedor = String(color.chat.costes[0].importe);
+        color.editados.add("proveedor");
+        color.revisar.delete("precio");
+        color.notas = color.notas.filter((t) => !t.startsWith("El único precio del mensaje"));
+        if (!color.ventaManual) ctx.ventaAutomatica(color);
+      }
+      f.pendiente = null;
+      ctx.repintarFicha(f);
+      document.getElementById(`imp-${x.colores[0].clave}-proveedor`)?.focus({ preventScroll: true });
+      mensaje(`Precio del proveedor elegido en ${plural(x.colores.length, "color", "colores")} con la condición «${x.condicion}», cada uno con el suyo: ${x.colores.map((color) => ctx.formatoPesos(color.chat.costes[0].importe)).join(" · ")}. Cuenta como elegido a mano.`, "ok");
+      ctx.programarGuardado();
     }
     // Aviso en la ficha: fotos del chat que faltan por añadir o que no venían en la exportación.
     // Claves de las fotos del chat que ahora tienen su archivo: separan «no cabe» de «no estaba en la exportación».
@@ -2089,7 +2834,11 @@
       return errores;
     }
     // Suelta los recursos (cerrar sesión, cambiar de lote, descartar).
-    return Object.freeze({ abierto, abrir, cargar, pintar, repintar, ocupado, alClic, alEscribir, alResultado, alLeerTexto, pendientes, fotosPendientes, normalizar, restaurarFotos, adaptar, pintarNotaColor, erroresFicha, alCambiarFotos, pintarBarraPie, sincronizar, soltar });
+    // Abrir o plegar la agrupación por modelo se recuerda en esta pestaña (al repintar sigue igual).
+    function alAlternar(d) { if (d?.id === "imp-chat-modelos") T.modelosAbierto = d.open; }
+    // Las equivalencias cambiaron fuera de la revisión (p. ej. al importar la memoria): se vuelven a leer.
+    function recargarEquivalencias() { equiv.ambito = undefined; asegurarEquivalencias(); }
+    return Object.freeze({ alAlternar, pintarCondicionFicha, recargarEquivalencias, abierto, abrir, cargar, pintar, repintar, ocupado, alClic, alEscribir, alResultado, alLeerTexto, pendientes, fotosPendientes, normalizar, restaurarFotos, adaptar, pintarNotaColor, erroresFicha, alCambiarFotos, pintarBarraPie, sincronizar, soltar });
   }
 
   window.GamaTallaImportarChat = Object.freeze({ crear });

@@ -153,13 +153,18 @@
   const CANTIDAD_SOLA = new RegExp(String.raw`^\s*(${VALOR_CANTIDAD})\s*colou?r(?:es|s)?\s*\.?\s*$`, "iu");
   // Límite real de colores por zapatilla: el del catálogo (editor.js, LIM.colores) o el que pase quien llama.
   const limiteColores = (maximo) => (Number.isInteger(maximo) && maximo > 0 ? maximo : window.GamaTallaEditor?.comun?.LIM?.colores ?? null);
+  /* Etapa 24: dirección del local («Centro Comercial MIAMI local 48», «C.C. Gran Plaza, local 210», «Bodega 5»): es del
+     proveedor, no de la zapatilla. Sale de la línea desde donde empieza; sin nada antes, la línea entera se omite. */
+  const DIRECCION = /(?<!\p{L})(?:centro\s+comercial|c\.\s?c\.|local(?:es)?\s*(?:#|n[°ºo]\.?)?\s*\d+|bodega\s*(?:#|n[°ºo]\.?)?\s*\d+|direcci[oó]n\s*:|estamos\s+ubicad[oa]s|ubicad[oa]s?\s+en|(?:carrera|calle|cra|cll|kr|cl)\.?\s*\d+\s*(?:#|n[°ºo]\.?)\s*\d+)/iu;
   // Frases del proveedor que no describen la zapatilla.
   const PROMO = /^(?:recarga|nuevo ingreso|nueva coleccion|novedad|promo(?:cion)?|oferta|disponible|llegaron|llego|te atiendo|atencion|escribeme|escribenos|pedidos?|hago envios?|envios?|calidad|importad[oa]s?|original(?:es)?|ultimas? unidades|preventa|stock)\b/i;
 
   // ------------------------------------------------------------------ precio
   // «$115.000», «115.000», «$115000», «115 mil», «115k». Devuelve pesos enteros o null.
   // Un mismo separador de miles en todo el importe: «$125.000 115.000» son dos precios, no uno.
-  const PRECIO = /\$\s?(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:\s\d{3})+|\d{4,7})(?!\d)|\b(\d{1,3}(?:\.\d{3})+)(?!\d)(?:\s?(?:cop|pesos))?|\b(\d{2,4})\s?(?:mil|k)\b/i;
+  /* Etapa 24: la coma como separador de miles («$100,000», «95,000 COP») solo con «$», «COP» o «pesos» y con grupos
+     de tres cifras: una talla decimal («40,5») o una lista («38,39,40») nunca encaja. */
+  const PRECIO = /\$\s?(\d{1,3}(?:\.\d{3})+|\d{1,3}(?:,\d{3})+|\d{1,3}(?:\s\d{3})+|\d{4,7})(?![\d]|[.,]\d)|\b(\d{1,3}(?:\.\d{3})+(?!\d)|\d{1,3}(?:,\d{3})+(?![\d]|[.,]\d)(?=\s?(?:cop|pesos)\b))(?:\s?(?:cop|pesos))?|\b(\d{2,4})\s?(?:mil|k)\b/i;
   const PRECIOS = new RegExp(PRECIO.source, "gi");
   // Todos los precios de una línea («$125.000 … $115.000»), en orden: [{ valor, texto }].
   function leerPrecios(linea) {
@@ -361,7 +366,13 @@
   /* Tallas dentro de una línea que puede traer más datos («Reebok Club C Bulc tallas 40-41-42 euro»).
      Toma solo los tramos que son tallas y devuelve el resto de la línea para leer marca, modelo, público
      y color. Un tramo sin ninguna talla EU (p. ej. «12-15») se deja en el texto. { tallas, dudas, resto } */
-  function extraerTallas(linea) {
+  /* Etapa 24: la unidad repetida dentro de un rango o una lista («EUR 36 AL EUR 44», «36 EUR AL 44 EUR», «talla 38 y
+     talla 39») se quita antes de leer: el rango se lee entero (36 a 44) y «AL» no queda en el modelo. */
+  const UNIDAD_TRAS_SEPARADOR = /(\d)(\s*(?:[-–—;,/+]|\s(?:al|a|hasta|y))\s*)(?:euros?|eur|eu|tallas?)(?!\p{L})\s*:?\s*(?=\d)/giu;
+  const UNIDAD_ANTES_DE_SEPARADOR = /(\d)\s*(?:euros?|eur|eu)(?!\p{L})(?=\s*(?:[-–—]|\s(?:al|a|hasta))\s*(?:(?:euros?|eur|eu|tallas?)(?!\p{L})\s*:?\s*)?\d)/giu;
+  const unirUnidades = (l) => String(l).replace(UNIDAD_ANTES_DE_SEPARADOR, "$1").replace(UNIDAD_TRAS_SEPARADOR, "$1$2");
+  function extraerTallas(entrada) {
+    const linea = unirUnidades(entrada);
     const tallas = [];
     const dudas = [];
     const tienePalabra = new RegExp(PALABRAS_TALLAS.source, "iu").test(linea);
@@ -444,9 +455,10 @@
       // Palabras completas siempre (« on » no está dentro de «Onitsuka» ni de «Cloud»). Una marca de una o
       // dos letras («ON») solo cuenta como primera palabra de la línea: «Vans Slip On» no es ON.
       if (k.length <= 2 && pos !== 0) continue;
-      // La más larga gana («New Balance» antes que «Balance»); a igual longitud, la primera (los alias
-      // del perfil van delante: son la regla más específica del proveedor).
-      if (!mejor || k.length > mejor.k.length || (k.length === mejor.k.length && pos < mejor.pos)) mejor = { marca: e.marca, texto: e.texto, alias: e.alias, k, pos };
+      /* Etapa 24: gana la que aparece PRIMERO en la línea («NIKE JORDAN RETRO 1» es Nike, modelo «JORDAN RETRO 1»; «Nike
+         Air Max 90» es Nike aunque «Air» sea un alias). En el mismo sitio, la más larga («New Balance» antes que «New»); a
+         igual longitud, la primera de la lista (los alias del perfil van delante: son la regla más específica). */
+      if (!mejor || pos < mejor.pos || (pos === mejor.pos && k.length > mejor.k.length)) mejor = { marca: e.marca, texto: e.texto, alias: e.alias, k, pos };
     }
     return mejor;
   }
@@ -487,7 +499,7 @@
     const anotarRegla = (t) => { if (!reglas.includes(t)) reglas.push(t); };
     const notas = [];
     const revisar = new Set();
-    const omitido = { telefonos: 0, promocional: 0, contacto: 0 };
+    const omitido = { telefonos: 0, promocional: 0, contacto: 0, direccion: 0 };
     const publicos = { hombre: false, dama: false, unisex: false };
     const precios = [];
     const expresiones = []; // las que piden la regla: «todas las tallas», «numeración dama»…
@@ -547,6 +559,13 @@
           linea = limpiarLinea(linea);
           if (!linea) continue;
         }
+      }
+      // Etapa 24: la dirección del local sale de la línea (lo que va antes se sigue leyendo).
+      const direccion = DIRECCION.exec(linea);
+      if (direccion) {
+        omitido.direccion += 1;
+        linea = limpiarLinea(linea.slice(0, direccion.index));
+        if (!linea) continue;
       }
       const k = clave(linea);
       if (!k) continue;
@@ -855,7 +874,148 @@
     return m && n ? `${m}|${n}` : "";
   }
 
+  // ------------------------------------------------------------------ identidad de un modelo (etapa 24)
+  /* Para agrupar publicaciones del chat por modelo ANTES de crear fichas. La identidad es marca + modelo + público; el
+     precio, las tallas y el color nunca forman parte de ella (son de cada color).
+     - «compacta»: el modelo sin mayúsculas, tildes, signos ni espacios entre letras («Retro-1», «RETRO 1» y «Retro1»
+       son el mismo); los números siguen separados («Retro 1 1» no es «Retro 11»).
+     - Lo que distingue modelos se conserva: los números, HIGH/MID/LOW y las versiones (V2, OG, SE…). Retro 1 y Retro 4,
+       o Retro 1 High y Retro 1 Low, nunca se juntan ni se proponen juntos.
+     - Un nombre genérico o incompleto (la marca sola, «NIKE RETRO», sin marca) no se agrupa solo: se propone. */
+  const DISTINTIVAS = new Set(["high", "hi", "mid", "low", "og", "se", "sp", "pro", "plus", "lite", "ultra", "gs", "td", "ps", "gtx", "slim", "platform", "plataforma", "elevate"]);
+  const GENERICAS = new Set(["retro", "jordan", "air", "tenis", "teni", "zapatilla", "zapatillas", "zapato", "zapatos", "deportiva", "deportivas", "deportivo", "deportivos",
+    "casual", "casuales", "urbana", "urbanas", "urbano", "clasica", "clasicas", "clasico", "classic", "running", "sneaker", "sneakers", "moda", "edicion", "nueva", "nuevas",
+    "nuevo", "nuevos", "original", "originales", "premium", "importada", "importadas", "calzado", "modelo", "referencia", "ref", "aaa", "new"]);
+  const esDistintiva = (w) => DISTINTIVAS.has(w) || /^v\d{1,2}$/.test(w);
+  const compactar = (t) => clave(t).replace(/([a-zñ])\s+(?=[a-zñ])/g, "$1").replace(/([a-zñ])\s*(?=\d)/g, "$1 ").replace(/(\d)\s*(?=[a-zñ])/g, "$1 ").trim();
+  function identidadModelo({ marca = "", modelo = "", publico = "" } = {}) {
+    const m = clave(marca);
+    let n = clave(modelo);
+    if (m && (n === m || n.startsWith(`${m} `))) n = n.slice(m.length).trim();
+    // Letras y cifras pegadas cuentan como palabras distintas («AirMax90» → «airmax 90»).
+    const palabras = n ? n.replace(/([a-zñ])(?=\d)|(\d)(?=[a-zñ])/g, "$1$2 ").split(" ").filter(Boolean) : [];
+    const compacta = compactar(n);
+    const pub = ["hombre", "dama", "unisex"].includes(publico) ? publico : "";
+    const generica = !palabras.length || palabras.every((w) => GENERICAS.has(w) || (m && w === m));
+    return Object.freeze({
+      marca: m, modelo: n, publico: pub, compacta, palabras: Object.freeze(palabras),
+      numeros: Object.freeze(palabras.filter((w) => /^\d+$/.test(w)).sort()), distintivas: Object.freeze(palabras.filter(esDistintiva).sort()),
+      generica, incompleta: !m || generica, clave: m && compacta ? `${m}|${compacta}|${pub}` : ""
+    });
+  }
+  const mismaLista = (a, b) => a.length === b.length && a.every((x, i) => x === b[i]);
+  // ¿Se diferencian en una sola letra (cambiada, de más o de menos)? Solo palabras de 5 letras o más.
+  function distanciaUno(a, b) {
+    if (a === b) return false;
+    if (Math.abs(a.length - b.length) > 1 || Math.min(a.length, b.length) < 5) return false;
+    let i = 0;
+    while (i < a.length && i < b.length && a[i] === b[i]) i += 1;
+    return a.slice(i + (a.length >= b.length ? 1 : 0)) === b.slice(i + (b.length >= a.length ? 1 : 0));
+  }
+  /* ¿Dos identidades son el mismo modelo? { nivel: "A" | "C" | "", motivo }.
+     A: mismo modelo, marca y público (el formato no cuenta): se agrupa solo.
+     C: parecido sin confirmar (una o dos palabras de más, una letra cambiada, falta el público, el nombre está incompleto
+        o una lo publica con otra marca): solo se propone.
+     "": distintos (otro número, HIGH/LOW, versión, otro público u otra marca sin relación). */
+  function compararModelos(a, b) {
+    if (!a?.modelo && !a?.marca) return { nivel: "", motivo: "" };
+    if (!b?.modelo && !b?.marca) return { nivel: "", motivo: "" };
+    if (a.publico && b.publico && a.publico !== b.publico) return { nivel: "", motivo: "Otro público." };
+    // El mismo nombre con otro formato («Retro-1», «RETRO 1», «AirMax90»): el mismo modelo.
+    const sinPublico = !a.publico || !b.publico;
+    if (a.marca === b.marca && a.compacta && a.compacta === b.compacta) {
+      if (a.incompleta || b.incompleta) return { nivel: "C", motivo: "Mismo nombre, pero incompleto o genérico: confirma que es el mismo modelo." };
+      if (sinPublico) return { nivel: "C", motivo: "Mismo modelo; una de las publicaciones no dice el público." };
+      return { nivel: "A", motivo: "Mismo modelo, marca y público." };
+    }
+    // Otra marca: solo si una nombra a la otra en su modelo («NIKE JORDAN RETRO 1» y «JORDAN RETRO 1»).
+    let pa = a.palabras;
+    let pb = b.palabras;
+    if (a.marca !== b.marca) {
+      if (a.marca && pb.includes(a.marca)) pb = pb.filter((w) => w !== a.marca);
+      else if (b.marca && pa.includes(b.marca)) pa = pa.filter((w) => w !== b.marca);
+      else return { nivel: "", motivo: "Otra marca." };
+    }
+    if (!mismaLista(a.numeros, b.numeros)) return { nivel: "", motivo: "Otro número de modelo." };
+    if (!mismaLista(a.distintivas, b.distintivas)) return { nivel: "", motivo: "Otra versión (HIGH, MID, LOW…)." };
+    if (a.marca !== b.marca) {
+      const iguales = compactar(pa.join(" ")) === compactar(pb.join(" "));
+      return iguales && pa.length ? { nivel: "C", motivo: `Parecido: una lo publica como ${a.marca.toUpperCase()} y otra como ${b.marca.toUpperCase()}.` } : { nivel: "", motivo: "" };
+    }
+    const sa = new Set(pa);
+    const sb = new Set(pb);
+    const sobranA = pa.filter((w) => !sb.has(w));
+    const sobranB = pb.filter((w) => !sa.has(w));
+    const comunes = pa.filter((w) => sb.has(w) && !/^\d+$/.test(w) && !GENERICAS.has(w));
+    const nombra = (lista) => lista.map((w) => `«${w.toUpperCase()}»`).join(" y ");
+    if ((!sobranA.length || !sobranB.length) && sobranA.length + sobranB.length <= 2 && (comunes.length || a.numeros.length)) {
+      return { nivel: "C", motivo: `Parecido: ${nombra([...sobranA, ...sobranB])} solo ${sobranA.length + sobranB.length === 1 ? "aparece" : "aparecen"} en una.` };
+    }
+    if (sobranA.length === 1 && sobranB.length === 1 && distanciaUno(sobranA[0], sobranB[0])) return { nivel: "C", motivo: `Parecido: «${sobranA[0].toUpperCase()}» y «${sobranB[0].toUpperCase()}» se diferencian en una letra.` };
+    return { nivel: "", motivo: "" };
+  }
+  /* Equivalencia de nombres confirmada para UN proveedor: { id, proveedor, principal: { marca, modelo, publico },
+     alternativas: [{ marca, modelo, publico }], creado, revisado }. Devuelve una copia limpia o null. Solo texto. */
+  const LIMITES_EQUIVALENCIA = Object.freeze({ alternativas: 20, texto: 120, porProveedor: 500 });
+  function equivalenciaLimpia(x) {
+    if (!x || typeof x !== "object") return null;
+    const id = String(x.id || "");
+    const proveedor = String(x.proveedor || "");
+    if (!/^[a-z0-9][a-z0-9:_-]{0,99}$/i.test(id) || !proveedor || proveedor.length > 100 || proveedor === PERFIL_GENERAL.id) return null;
+    const nombre = (n) => {
+      if (!n || typeof n !== "object") return null;
+      const marca = textoPlano(n.marca, LIMITES_EQUIVALENCIA.texto).slice(0, LIMITES_EQUIVALENCIA.texto);
+      const modelo = textoPlano(n.modelo, LIMITES_EQUIVALENCIA.texto).slice(0, LIMITES_EQUIVALENCIA.texto);
+      const publico = ["hombre", "dama", "unisex"].includes(n.publico) ? n.publico : "";
+      return identidadModelo({ marca, modelo, publico }).clave ? { marca, modelo, publico } : null;
+    };
+    const principal = nombre(x.principal);
+    if (!principal) return null;
+    const vistas = new Set([identidadModelo(principal).clave]);
+    const alternativas = (Array.isArray(x.alternativas) ? x.alternativas : []).map(nombre).filter((n) => {
+      const k = n && identidadModelo(n).clave;
+      return k && !vistas.has(k) && vistas.add(k);
+    }).slice(0, LIMITES_EQUIVALENCIA.alternativas);
+    if (!alternativas.length) return null;
+    const fecha = (t) => (typeof t === "string" && /^\d{4}-\d{2}-\d{2}T/.test(t) ? t.slice(0, 30) : "");
+    return { id, proveedor, principal, alternativas, creado: fecha(x.creado), revisado: fecha(x.revisado) };
+  }
+  /* Públicos: Hombre, Dama y Unisex son productos distintos. Un conjunto de nombres es compatible si nombra como mucho
+     UNO de ellos (los nombres sin público no deciden nada). */
+  const PUBLICOS = ["hombre", "dama", "unisex"];
+  const publicosDe = (nombres) => [...new Set((nombres || []).map((n) => n?.publico).filter((x) => PUBLICOS.includes(x)))];
+  /* Estado de una equivalencia (etapa 24): { publico, contradictoria, sinPublico }.
+     - contradictoria: nombra públicos distintos (p. ej. «RETRO 1 HOMBRE» = «RETRO 1 DAMA»): NO se aplica; queda señalada
+       para revisar (una regla antigua o importada; nunca se elige sola un público).
+     - publico: el único público que nombra (o "" si ninguno).
+     - sinPublico: con público, los nombres que no lo dicen: no se usan para agrupar (no se le impone un público a una
+       publicación que no lo dice; se confirma en la revisión). */
+  function estadoEquivalencia(e) {
+    const todos = [e.principal, ...e.alternativas];
+    const publicos = publicosDe(todos);
+    const publico = publicos.length === 1 ? publicos[0] : "";
+    return { publico, publicos, contradictoria: publicos.length > 1, sinPublico: publico ? todos.filter((n) => !n.publico) : [] };
+  }
+  // A qué nombre principal lleva una equivalencia: { equivalencia, identidad } o null. Las contradictorias no se aplican.
+  function segunEquivalencias(ident, equivalencias) {
+    if (!ident?.clave) return null;
+    for (const e of equivalencias || []) {
+      const est = estadoEquivalencia(e);
+      if (est.contradictoria) continue;
+      // Con público, solo valen sus nombres con ese público (uno sin público no se agrupa solo por la regla).
+      const usables = [e.principal, ...e.alternativas].filter((n) => !est.publico || n.publico === est.publico);
+      if (!usables.some((n) => identidadModelo(n).clave === ident.clave)) continue;
+      const principal = identidadModelo({ ...e.principal, publico: e.principal.publico || est.publico });
+      return { equivalencia: e, identidad: principal };
+    }
+    return null;
+  }
+  // La misma identidad con otro público (para comparar un grupo por su público conocido).
+  const conPublico = (ident, publico) => identidadModelo({ marca: ident.marca, modelo: ident.modelo, publico });
+
   window.GamaTallaTextoProveedor = Object.freeze({
+    // Etapa 24: identidad de modelos y equivalencias de nombres por proveedor.
+    identidadModelo, compararModelos, equivalenciaLimpia, segunEquivalencias, LIMITES_EQUIVALENCIA, estadoEquivalencia, publicosDe, conPublico,
     analizar, leerCampoTallas, tallasDe, racional, claveModelo, clave, MARCAS_BASE,
     REGLAS_PROVEEDOR, tallasPorRegla, notaRegla, NOTA_SIN_PUBLICO,
     // Etapa 20: perfiles de proveedor y utilidades del pegado de varias publicaciones.

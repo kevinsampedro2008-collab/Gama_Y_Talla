@@ -1816,6 +1816,33 @@ li.importador-pdf-candidato { grid-template-columns: 4rem minmax(0, 1fr); }
   .importador-chat-masivas .boton { width: 100%; height: auto; white-space: normal; }
 }
 
+/* Etapa 24 · Agrupación por modelo (revisión del chat) y lote por páginas. */
+.importador-chat-modelos > summary { font-weight: 600; }
+.importador-chat-modelos-lista { display: grid; gap: var(--e-3); margin: 0; padding: 0; list-style: none; }
+.importador-chat-modelo { display: grid; gap: var(--e-2); padding: var(--e-3); border: 1px solid var(--linea-fuerte); border-radius: var(--r-control); background: var(--superficie); min-width: 0; }
+.importador-chat-modelo.es-dudosa { border-color: #b26a00; box-shadow: inset 4px 0 0 #b26a00; }
+.importador-chat-modelo-titulo { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.importador-chat-modelo-cuenta { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.importador-chat-variantes { display: grid; gap: var(--e-2); margin: 0; padding: 0; list-style: none; }
+.importador-chat-variante { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: var(--e-3); align-items: start; padding: var(--e-2); border: 1px solid var(--linea); border-radius: var(--r-control); background: var(--papel); }
+.importador-chat-variante.es-dudosa { border-color: #b26a00; }
+.importador-chat-variante-datos { display: grid; gap: var(--e-1); min-width: 0; }
+.importador-chat-variante-datos .editor-botones { gap: var(--e-1); }
+.importador-chat-variante .boton { height: auto; min-height: 2.75rem; white-space: normal; text-align: left; }
+.importador-chat-en-modelo .boton { vertical-align: baseline; }
+.importador-chat-condicion { display: grid; gap: var(--e-2); justify-items: start; }
+.importador-chat-condicion .boton { height: auto; min-height: 2.75rem; white-space: normal; text-align: left; }
+.importador-paginas { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2); padding: var(--e-2) 0; }
+.importador-paginas-texto { flex: 1 1 14rem; margin: 0; font-weight: 600; }
+.importador-indice-lista { display: grid; gap: var(--e-1); margin: 0; padding: 0; list-style: none; max-height: 22rem; overflow-y: auto; }
+.importador-indice-lista .boton { width: 100%; height: auto; min-height: 2.75rem; justify-content: flex-start; text-align: left; white-space: normal; }
+.importador-indice-lista .boton[aria-current="page"] { font-weight: 600; }
+.importador-indice-lista .es-error .boton { color: var(--error); }
+@media (max-width: 479px) {
+  .importador-chat-variante { grid-template-columns: 3.5rem minmax(0, 1fr); gap: var(--e-2); }
+  .importador-paginas .boton { flex: 1 1 8rem; }
+}
+
 /* =====================================================================
    Etapa 24 · Duración de la publicación (tablero, editor e importador)
    ===================================================================== */
@@ -1854,4 +1881,11 @@ li.importador-pdf-candidato { grid-template-columns: 4rem minmax(0, 1fr); }
 @media (max-width: 599px), (max-height: 640px) {
   .importador-chat-barra { padding: var(--e-1) var(--e-2); }
   .importador-chat-barra-texto { flex-basis: 100%; font-size: 0.875rem; }
+}
+/* Con selección en pantallas estrechas: dos columnas de botones (no uno por línea) y las etiquetas en su forma corta. */
+@media (max-width: 599px) {
+  .importador-chat-barra.con-seleccion { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e-1); }
+  .importador-chat-barra.con-seleccion > .importador-chat-barra-texto { grid-column: 1 / -1; }
+  .importador-chat-barra.con-seleccion > .boton { width: 100%; min-width: 0; margin: 0; white-space: normal; }
+  .importador-chat-barra-largo { display: none; }
 }

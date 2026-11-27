@@ -500,16 +500,26 @@ test('lote grande: 30 publicaciones y 20 imágenes sin bloqueos; las fotos no se
   await expect(s.locator('#imp-pegado-resumen')).toHaveText('30 publicaciones detectadas · se crearán 30 fichas con 30 colores.');
   const inicio = Date.now();
   await s.getByRole('button', { name: 'Crear 30 publicaciones' }).click();
-  await expect(fichas(page)).toHaveCount(30);
+  // Etapa 24: un lote de más de 12 fichas se pinta por páginas (el índice dice el total).
+  await expect(importador(page).locator('#imp-indice > summary')).toHaveText('Todas las fichas (30)');
+  await expect(fichas(page)).toHaveCount(12);
   const msCrear = Date.now() - inicio;
   expect(msCrear, `crear 30 publicaciones tardó ${msCrear} ms`).toBeLessThan(8000);
-  await expect(modelo(ficha(page, 29))).toHaveValue('MODELO30 P20');
+  const fichaN = (n) => importador(page).locator('.importador-ficha').filter({ has: page.getByRole('heading', { level: 3, name: new RegExp(`^Ficha ${n} ·`) }) });
+  const irA = async (n) => { const d = importador(page).locator('#imp-indice'); if (!(await d.evaluate((x) => x.open))) await d.locator('summary').click(); await importador(page).locator('#imp-indice').getByRole('button', { name: new RegExp(`^Ficha ${n} ·`) }).click(); };
+  await irA(30);
+  await expect(modelo(fichaN(30))).toHaveValue('MODELO30 P20');
+  await irA(1);
   // 20 imágenes por lote, de una vez.
   const [selector] = await Promise.all([page.waitForEvent('filechooser'), importador(page).getByRole('button', { name: 'Asignar fotos por lote' }).click()]);
   await selector.setFiles(rutasFotos.slice(0, 20));
   await expect(importador(page).locator('.importador-reparto-item.es-lista')).toHaveCount(20, { timeout: 120000 });
   await importador(page).getByRole('button', { name: 'Asignar fotos' }).click();
-  await expect(importador(page).locator('.importador-color .editor-foto.es-lista')).toHaveCount(20);
+  // 12 en la primera página y 8 en la segunda (la ventana solo pinta la página visible).
+  await expect(importador(page).locator('.importador-color .editor-foto.es-lista')).toHaveCount(12);
+  await importador(page).locator('#imp-pagina-siguiente').click();
+  await expect(importador(page).locator('.importador-color .editor-foto.es-lista')).toHaveCount(8);
+  await importador(page).locator('#imp-pagina-anterior').click();
   await esperarGuardadoLocal(page);
   const tras = await page.evaluate(() => ({ ...window.__escrituras }));
   // Teclear en un campo: el borrador se guarda (pocas veces), las fotos no se vuelven a escribir.
@@ -525,7 +535,8 @@ test('lote grande: 30 publicaciones y 20 imágenes sin bloqueos; las fotos no se
   expect(idb.fotos).toHaveLength(20);
   // La ventana sigue respondiendo: un clic en un control tarda poco en verse.
   const t0 = Date.now();
-  await ficha(page, 29).getByRole('checkbox', { name: 'Incluir en el guardado' }).click();
+  await irA(30);
+  await fichaN(30).getByRole('checkbox', { name: 'Incluir en el guardado' }).click();
   await expect(importador(page).locator('#importador-guardar')).toHaveText('Guardar lote como oculto (29)');
   expect(Date.now() - t0).toBeLessThan(3000);
   await capturar(page, problemas, browserName, `lote-30-${browserName}-1280.png`);

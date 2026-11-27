@@ -353,7 +353,7 @@ test('base anterior (versión 1) y respaldo anterior: se abren sin perder nada',
   await abrirImportador(page);
   await expect(importador(page).locator('#imp-perfiles')).toContainText('Perfil Anterior', { useInnerText: false });
   const m = await memoria(page);
-  expect([m.version, m.asociaciones.length]).toEqual([3, 0]);
+  expect([m.version, m.asociaciones.length]).toEqual([4, 0]); // etapa 24: versión 4 (se añade «modelos»)
   // Un respaldo de la etapa 22: sin inventario, identidades ni relaciones pendientes.
   await ficha(page, 0).getByLabel(MENSAJE).fill('FILA RETRO P23 DAMA $100.000\nTallas 36 al 38');
   await expect(ficha(page, 0).getByRole('textbox', { name: /^Modelo/ })).toHaveValue('RETRO P23');
@@ -384,6 +384,7 @@ test('base anterior (versión 1) y respaldo anterior: se abren sin perder nada',
     entradas: { [clave]: { modo: 'actualizar', producto: w, variante: cat.v['WINFLO P23|NEGRO'].id, confirmada: true } }, operaciones: { [w]: { producto: w, nombre: 'X', estado: 'sin-confirmar', entradas: [], fotos: [], operaciones: [] } } };
   fs.writeFileSync(archivo, JSON.stringify(json));
   await importador(page).locator('#importador-ver-borradores').click();
+  await page.waitForTimeout(500); // la lista se repinta al terminar de leer los borradores (y con ella el campo de archivo)
   await borradores.locator('#imp-respaldo-archivo').setInputFiles(archivo);
   await borradores.getByRole('button', { name: 'Importar como borrador nuevo' }).click();
   await expect(borradores).toContainText('Respaldo importado');

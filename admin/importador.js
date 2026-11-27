@@ -61,7 +61,11 @@
     $, nodo, boton, campo, mensaje, formatoPesos, mayus, uuid, pestana, panel, fotos, texto, almacen, comun, pdf,
     lote: () => lote, almacenOk: () => almacenOk, ocupado: () => guardando || anadiendoPdf || Boolean(leyendoPdf), fijarOcupado: (v) => { guardando = v; pintarPie(); },
     reabrirAlmacen, falloLocal, perfiles: () => perfiles, perfilLote, esGeneral, textoPublico, numero, editable, conContenido, colorDe, separarPublicacion, existeObjeto, descargar, alResultado: (f, operacion, variante) => chat().alResultado(f, operacion, variante), formatoFecha, fechaDoc: (f) => fechaDoc(f),
-    analisisPdf, anadidaPdf, decisionPdf, miniaturaPdf, repintarPdf, cambio: () => cambioPdf(), pintar, pintarPie, repintarFicha, programar, programarGuardado, guardarBorrador
+    analisisPdf, anadidaPdf, decisionPdf, miniaturaPdf, repintarPdf, cambio: () => cambioPdf(), pintar, pintarPie, repintarFicha, programar, programarGuardado, guardarBorrador,
+    // Etapa 24: la agrupación por modelo del chat depende del proveedor (sus equivalencias).
+    repintarChat: () => { if (lote?.chat) chat().repintar(); },
+    // Etapa 24: equivalencias importadas con la memoria: la revisión del chat las vuelve a leer.
+    recargarEquivalencias: () => chat().recargarEquivalencias()
   }));
   // Etapa 24: «Importar chat exportado» (importar-chat.js). Se crea una vez y usa las utilidades de este archivo.
   let exportacionChat = null;
@@ -69,7 +73,9 @@
     $, nodo, boton, campo, mensaje, formatoPesos, mayus, uuid, nuevaClave, panel, fotos, texto, almacen, comun, pdf, novedades,
     lote: () => lote, ambito: () => ambitoActual, almacenOk: () => almacenOk, borradores: () => borradoresLista, ocupado: () => guardando || anadiendoPdf || Boolean(leyendoPdf),
     perfilLote, marcasConocidas, textoPublico, numero, editable, fichaNueva, colorNuevo, fichaVacia, aplicarTexto, proponerDesde, aplicarRegla, colorDe, listaNumeros: (l) => listaNumeros(l), procesarFotos,
-    abrirPdf, leerPdfs, tamano, formatoFecha: (f) => formatoFecha(f), pintar, pintarPie, repintarFicha, programar, programarGuardado, guardarBorrador
+    abrirPdf, leerPdfs, tamano, formatoFecha: (f) => formatoFecha(f), pintar, pintarPie, repintarFicha, programar, programarGuardado, guardarBorrador,
+    // Etapa 24: precio del proveedor elegido en bloque (condición común) y fichas fuera de la página visible del lote.
+    ventaAutomatica, guardandoLote: () => guardando, mostrarFicha: (clave) => mostrarFicha(clave), soltarRepintados: () => cancelarProgramadas("fotos-")
   }));
   let claves = 0;
   const nuevaClave = (prefijo) => `${prefijo}${++claves}`;
@@ -556,12 +562,121 @@
     return grupo;
   }
 
+  /* Etapa 24: un lote grande se pinta por páginas. Con más de FICHAS_POR_PAGINA fichas, solo los formularios de la
+     página a la vista están en la página (crear ~200 formularios completos de una vez bloqueaba la ventana: ~95 s en
+     WebKit). Todo lo demás sigue en el estado del lote: lo escrito se guarda al escribir (no al cambiar de página),
+     validar, guardar, el borrador y los ajustes cuentan TODAS las fichas, y un error lleva a la página de su ficha.
+     El índice (plegado) lista todas con su estado para ir a cualquiera. */
+  const FICHAS_POR_PAGINA = 12;
+  const COLORES_POR_PAGINA = 30; // una página también se cierra por colores (una ficha de 10 colores pesa como 10)
+  let vistaFichas = { lote: null, pagina: 0 };
+  const coloresDelLote = () => lote.fichas.reduce((n, f) => n + f.colores.length, 0);
+  const paginado = () => Boolean(lote) && (lote.fichas.length > FICHAS_POR_PAGINA || (lote.fichas.length > 1 && coloresDelLote() > COLORES_POR_PAGINA));
+  // Índice de la primera ficha de cada página: hasta FICHAS_POR_PAGINA fichas o COLORES_POR_PAGINA colores (al menos una).
+  function cortes() {
+    const lista = [0];
+    let fichasP = 0;
+    let coloresP = 0;
+    lote.fichas.forEach((f, i) => {
+      if (fichasP && (fichasP >= FICHAS_POR_PAGINA || coloresP + f.colores.length > COLORES_POR_PAGINA)) { lista.push(i); fichasP = 0; coloresP = 0; }
+      fichasP += 1;
+      coloresP += f.colores.length;
+    });
+    return lista;
+  }
+  const paginas = () => cortes().length;
+  function paginaActual() {
+    if (vistaFichas.lote !== lote) vistaFichas = { lote, pagina: 0 };
+    vistaFichas.pagina = Math.min(Math.max(0, vistaFichas.pagina), paginas() - 1);
+    return vistaFichas.pagina;
+  }
+  const paginaDe = (i) => { const c = cortes(); let p = 0; while (p + 1 < c.length && c[p + 1] <= i) p += 1; return p; };
+  // La página en la que está una ficha pasa a ser la visible (sin repintar). true si cambió.
+  function asegurarPagina(clave) {
+    if (!paginado()) return false;
+    const i = lote.fichas.findIndex((f) => f.clave === clave);
+    if (i < 0) return false;
+    const antes = paginaActual();
+    vistaFichas.pagina = paginaDe(i);
+    return antes !== vistaFichas.pagina;
+  }
+  // Lleva a la vista una ficha (cambiando de página si hace falta) y devuelve su elemento.
+  function mostrarFicha(clave) {
+    if (asegurarPagina(clave)) repintarLista();
+    return document.getElementById(`imp-${clave}`);
+  }
+  function repintarLista() {
+    const actual = $("#imp-fichas-zona") || $("#imp-fichas");
+    if (actual) actual.replaceWith(pintarListaFichas()); else pintar();
+  }
   function pintarListaFichas() {
     const ol = nodo("ol", "importador-fichas");
     ol.id = "imp-fichas";
     ol.setAttribute("aria-label", "Fichas del lote");
-    for (const f of lote.fichas) ol.append(pintarFicha(f));
-    return ol;
+    // Un lote pequeño, como siempre: todas sus fichas.
+    if (!paginado()) {
+      for (const f of lote.fichas) ol.append(pintarFicha(f));
+      return ol;
+    }
+    const zona = nodo("div", "importador-fichas-zona");
+    zona.id = "imp-fichas-zona";
+    const p = paginaActual();
+    const c = cortes();
+    const desde = c[p];
+    const visibles = lote.fichas.slice(desde, c[p + 1] ?? lote.fichas.length);
+    ol.start = desde + 1;
+    for (const f of visibles) ol.append(pintarFicha(f));
+    zona.append(pintarPaginas("arriba"), pintarIndice(), ol, pintarPaginas("abajo"));
+    return zona;
+  }
+  function pintarPaginas(lugar) {
+    const p = paginaActual();
+    const n = paginas();
+    const nav = nodo("nav", "importador-paginas");
+    nav.setAttribute("aria-label", lugar === "arriba" ? "Páginas de fichas" : "Páginas de fichas (al final)");
+    const c = cortes();
+    const desde = c[p] + 1;
+    const hasta = c[p + 1] ?? lote.fichas.length;
+    const estado = nodo("p", "importador-paginas-texto", `Fichas ${desde}–${hasta} de ${lote.fichas.length} · página ${p + 1} de ${n}`);
+    if (lugar === "arriba") { estado.id = "imp-paginas-estado"; estado.setAttribute("aria-live", "polite"); }
+    const anterior = boton("Página anterior", "fichas-pagina", "boton boton-secundario boton-compacto", { pagina: String(p - 1) });
+    const siguiente = boton("Página siguiente", "fichas-pagina", "boton boton-secundario boton-compacto", { pagina: String(p + 1) });
+    if (p === 0) anterior.setAttribute("aria-disabled", "true");
+    if (p >= n - 1) siguiente.setAttribute("aria-disabled", "true");
+    if (lugar === "arriba") { anterior.id = "imp-pagina-anterior"; siguiente.id = "imp-pagina-siguiente"; }
+    nav.append(estado, anterior, siguiente);
+    return nav;
+  }
+  // Índice de todas las fichas (plegado: no cuesta pintarlo), con su estado y lo que falta, para ir a cualquiera.
+  function pintarIndice() {
+    const d = nodo("details", "importador-original importador-indice");
+    d.id = "imp-indice";
+    d.open = Boolean(vistaFichas.indiceAbierto);
+    const conErrores = lote.fichas.filter((f) => f.errores.length).length;
+    const s = nodo("summary", "", `Todas las fichas (${lote.fichas.length})${conErrores ? ` · ${conErrores} con errores` : ""}`);
+    d.append(s);
+    if (!d.open) return d; // el contenido se pinta al abrirlo
+    const ol = nodo("ol", "importador-indice-lista");
+    lote.fichas.forEach((f, i) => {
+      const li = nodo("li", f.errores.length ? "es-error" : "");
+      const estado = f.estado === "guardada" ? "guardada" : f.errores.length ? `${f.errores.length === 1 ? "1 error" : `${f.errores.length} errores`}` : (f.revisar.size || f.colores.some((c) => c.revisar.size)) ? "por revisar" : "";
+      const b = boton(`Ficha ${i + 1} · ${etiquetaFicha(f)} · ${f.colores.length === 1 ? "1 color" : `${f.colores.length} colores`}${estado ? ` · ${estado}` : ""}`, "fichas-ir", "boton boton-texto boton-mini", { ficha: f.clave });
+      if (paginaDe(i) === paginaActual()) b.setAttribute("aria-current", "page");
+      li.append(b);
+      ol.append(li);
+    });
+    d.append(ol);
+    return d;
+  }
+  function irAPagina(p, { foco = true } = {}) {
+    if (!paginado()) return;
+    vistaFichas.pagina = Math.min(Math.max(0, p), paginas() - 1);
+    repintarLista();
+    if (!foco) return;
+    const primera = lote.fichas[cortes()[vistaFichas.pagina]];
+    const t = primera && document.getElementById(`imp-${primera.clave}-titulo`);
+    t?.scrollIntoView({ block: "start" });
+    t?.focus({ preventScroll: true });
   }
 
   function pintarAgregar() {
@@ -626,7 +741,8 @@
     colores.setAttribute("aria-label", `Publicaciones de la ficha ${numero(f)}`);
     f.colores.forEach((c, i) => colores.append(pintarColor(f, c, i)));
 
-    articulo.append(colores, pintarAgrupar(f));
+    // Etapa 24: varios colores con un único precio del proveedor con la misma condición («por mayor»): se resuelve de una vez.
+    articulo.append(colores, ...[chat().pintarCondicionFicha(f)].filter(Boolean), pintarAgrupar(f));
     if (f.errores.length) {
       const errores = nodo("ul", "importador-errores");
       errores.id = `imp-${f.clave}-errores`;
@@ -817,6 +933,7 @@
     if (c.omitido?.telefonos) omitido.push(c.omitido.telefonos === 1 ? "un teléfono" : `${c.omitido.telefonos} teléfonos`);
     if (c.omitido?.contacto) omitido.push(c.omitido.contacto === 1 ? "una frase de contacto" : `${c.omitido.contacto} frases de contacto`);
     if (c.omitido?.promocional) omitido.push(c.omitido.promocional === 1 ? "una línea promocional" : `${c.omitido.promocional} líneas promocionales`);
+    if (c.omitido?.direccion) omitido.push(c.omitido.direccion === 1 ? "la dirección del local" : `${c.omitido.direccion} direcciones`);
     const listaOmitido = omitido.length > 1 ? `${omitido.slice(0, -1).join(", ")} y ${omitido[omitido.length - 1]}` : omitido[0];
     const avisos = [...(omitido.length ? [`Se omitió ${listaOmitido}.`] : []), ...(c.reglas || []), ...c.notas,
       ...(c.notaPrecios && c.revisar.has("precio") ? [c.notaPrecios] : []), ...(c.notaRegla ? [c.notaRegla] : [])];
@@ -1158,7 +1275,7 @@
   }
 
   // Optimiza (WebP de fotos.js) unas fotos de un color, de una en una, y repinta cada una al terminar.
-  async function procesarFotos(f, c, items) {
+  async function procesarFotos(f, c, items, { diferido = false } = {}) {
     const loteActual = lote;
     for (const item of items) {
       if (item.quitada) continue;
@@ -1180,7 +1297,8 @@
       }
       // La foto pudo cambiar de ficha (agrupar o separar mientras se optimizaba).
       const propietaria = lote.fichas.find((x) => x.colores.includes(c)) || f;
-      repintarFicha(propietaria);
+      // Etapa 24: en una incorporación larga (chat), la ficha se repinta como mucho cada 150 ms (no una vez por foto).
+      if (diferido) programarUnaVez(`fotos-${propietaria.clave}`, () => repintarFicha(propietaria), 150); else repintarFicha(propietaria);
       novedades().alCambiarFotos(propietaria, c);
       chat().alCambiarFotos();
     }
@@ -2119,6 +2237,7 @@
 
   function enfocarError(f) {
     if (!f) return;
+    mostrarFicha(f.clave); // etapa 24: en un lote paginado, su página pasa a ser la visible
     const campoId = f.errores.find((e) => e.campo)?.campo;
     const destino = (campoId && document.getElementById(campoId)) || document.getElementById(`imp-${f.clave}-errores`) || document.getElementById(`imp-${f.clave}-titulo`);
     destino?.focus?.();
@@ -2271,6 +2390,7 @@
     aplicarRegla(destino); // los colores movidos toman el público de la ficha elegida
     destino.errores = [];
     lote.fichas = lote.fichas.filter((x) => x !== f);
+    asegurarPagina(destino.clave);
     pintar();
     const ultimo = destino.colores[destino.colores.length - f.colores.length];
     document.getElementById(`imp-${ultimo.clave}-titulo`)?.scrollIntoView({ block: "center" });
@@ -2292,6 +2412,7 @@
     nueva.distintaDe.add(ficha.clave);
     lote.fichas.splice(lote.fichas.indexOf(ficha) + 1, 0, nueva);
     if (lote.destinos) lote.avisoDestinos = `La ficha ${numero(nueva)} (separada de la ${numero(ficha)}) es nueva y no está elegida para los ajustes: márcala si quieres ajustarla.`;
+    asegurarPagina(nueva.clave);
     pintar();
     document.getElementById(`imp-${nueva.clave}-titulo`)?.focus?.();
     document.getElementById(`imp-${nueva.clave}-modelo`)?.focus({ preventScroll: false });
@@ -2329,6 +2450,7 @@
     lote.avisoDestinos = lote.destinos?.delete(f.clave) ? `Se quitó la ficha ${numero(f)} (${etiquetaFicha(f)}), que estaba elegida para los ajustes.` : "";
     lote.fichas = lote.fichas.filter((x) => x !== f);
     for (const o of lote.fichas) o.distintaDe.delete(f.clave);
+    asegurarPagina(lote.fichas[Math.min(i, lote.fichas.length - 1)]?.clave);
     pintar();
     const siguiente = lote.fichas[Math.min(i, lote.fichas.length - 1)];
     document.getElementById(`imp-${siguiente.clave}-titulo`)?.scrollIntoView({ block: "center" });
@@ -2338,7 +2460,8 @@
   function agregarFicha() {
     const f = fichaNueva();
     lote.fichas.push(f);
-    $("#imp-fichas")?.append(pintarFicha(f));
+    // Etapa 24: en un lote paginado se va a la página de la ficha nueva.
+    if (paginado()) { asegurarPagina(f.clave); repintarLista(); } else $("#imp-fichas")?.append(pintarFicha(f));
     // Con destinos elegidos a mano, la ficha nueva no se añade sola a la selección: se dice.
     if (lote.destinos) lote.avisoDestinos = `La ficha ${numero(f)} es nueva y no está elegida para los ajustes: márcala si quieres ajustarla.`;
     repintarAjustes();
@@ -3213,6 +3336,7 @@
       lote.pegado = null;
       const nuevas = creadas.filter((f) => f !== vacia);
       if (lote.destinos && nuevas.length) lote.avisoDestinos = `${nuevas.length === 1 ? "La ficha" : "Las fichas"} ${listaNumeros(nuevas)} ${nuevas.length === 1 ? "es nueva y no está elegida" : "son nuevas y no están elegidas"} para los ajustes: márcalas si quieres ajustarlas.`;
+      asegurarPagina(creadas[0].clave);
       pintar();
       const primera = creadas[0];
       document.getElementById(`imp-${primera.clave}`)?.scrollIntoView({ block: "start" });
@@ -4060,6 +4184,7 @@
       mensaje(`Se ${fichasN === 1 ? "añadió 1 ficha" : `añadieron ${fichasN} fichas`} al lote (${colores === 1 ? "1 color" : `${colores} colores`}, ${fotosN === 1 ? "1 fotografía" : `${fotosN} fotografías`}).${omitidas.length ? ` ${omitidas.length === 1 ? "1 tarjeta no se pudo añadir" : `${omitidas.length} tarjetas no se pudieron añadir`} (destino ya guardado o lleno): siguen en la revisión.` : ""} Las fotos se optimizan ahora. Nada se guardó en Supabase.`, omitidas.length ? "aviso" : "ok");
       const primera = creadas.find((f) => lote.fichas.includes(f));
       if (primera) {
+        mostrarFicha(primera.clave);
         document.getElementById(`imp-${primera.clave}`)?.scrollIntoView({ block: "start" });
         document.getElementById(`imp-${primera.clave}-titulo`)?.focus({ preventScroll: true });
       }
@@ -5191,6 +5316,9 @@
     if (!b) return;
     const accion = b.dataset.imp;
     if (!lote && !SIN_LOTE.has(accion)) return;
+    // Etapa 24: cambiar de página o ir a una ficha solo muestra; también mientras se guarda.
+    if (accion === "fichas-pagina") { if (b.getAttribute("aria-disabled") !== "true") irAPagina(Number(b.dataset.pagina)); return; }
+    if (accion === "fichas-ir") { const n = mostrarFicha(b.dataset.ficha); const t = document.getElementById(`imp-${b.dataset.ficha}-titulo`); n?.scrollIntoView({ block: "start" }); t?.focus({ preventScroll: true }); return; }
     if (guardando && accion !== "cerrar") return;
     if (alClicEtapa20(accion, b)) return;
     if (alClicPdf(accion, b)) return;
@@ -5517,6 +5645,10 @@
      esperan: si el botón pulsado se sustituyera entre «pulsar» y «soltar», el navegador perdería el clic
      (WebKit lo descarta). */
   let pulsando = false;
+  // Como programar, pero sin aplazar una tarea ya programada (para agrupar repintados seguidos).
+  function programarUnaVez(claveTarea, tarea, ms) { if (!temporizadores.has(claveTarea)) programar(claveTarea, tarea, ms); }
+  // Cancela las tareas programadas cuya clave empieza así (p. ej. los repintados agrupados al terminar un proceso).
+  function cancelarProgramadas(prefijo) { for (const [k, t] of [...temporizadores]) if (k.startsWith(prefijo)) { clearTimeout(t); temporizadores.delete(k); } }
   function programar(claveTarea, tarea, ms) {
     clearTimeout(temporizadores.get(claveTarea));
     temporizadores.set(claveTarea, setTimeout(() => {
@@ -5726,7 +5858,10 @@
       if (!lote) return;
       if (e.target.id === "imp-ajustes") lote.ajustesAbiertos = e.target.open;
       if (e.target.id === "imp-perfiles") lote.perfilesAbierto = e.target.open;
+      // Etapa 24: el índice de fichas se pinta al abrirlo.
+      if (e.target.id === "imp-indice" && vistaFichas.indiceAbierto !== e.target.open) { vistaFichas.indiceAbierto = e.target.open; if (e.target.open) e.target.replaceWith(pintarIndice()); }
       novedades().alAlternar(e.target);
+      chat().alAlternar(e.target);
       // «Cambiar destino» del reparto: uno abierto a la vez.
       if (e.target.classList?.contains("importador-reparto-cambiar")) {
         const r = reparto();

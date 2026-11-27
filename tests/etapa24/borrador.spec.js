@@ -67,7 +67,7 @@ test('recargar conserva periodo, grupos y decisiones; las fotos se vuelven a ele
     const leer = (nombre) => new Promise((ok) => { const r = db.transaction(nombre).objectStore(nombre).getAll(); r.onsuccess = () => ok(r.result); });
     return { version: db.version, fotos: (await leer('fotos')).map((f) => [f.clase, f.bytes.byteLength]), borradores: (await leer('borradores')).length };
   });
-  expect([guardado.version, guardado.fotos, guardado.borradores]).toEqual([3, [['chat', Buffer.byteLength(texto)]], 1]);
+  expect([guardado.version, guardado.fotos, guardado.borradores]).toEqual([4, [['chat', Buffer.byteLength(texto)]], 1]); // etapa 24: versión 4 (se añade «modelos»)
   await recargar(page, problemas, browserName);
   await abrirImportador(page);
   await expect(importador(page).locator('.importador-borrador-meta').first()).toContainText('la revisión de un chat exportado');
@@ -366,7 +366,7 @@ test('borradores dañados o ajenos: lo que no encaja se descarta sin romper el l
   expect(propios(problemas)).toEqual([]);
 });
 
-test('la base local se amplía sin tocar lo anterior (versión 2 → 3)', async ({ page }) => {
+test('la base local se amplía sin tocar lo anterior (versión 2 → 4: «mensajes» y «modelos»)', async ({ page }) => {
   const problemas = [];
   await page.goto(`${process.env.SITIO || 'http://127.0.0.1:8770'}/admin/fotos.js`);
   await page.evaluate(() => new Promise((ok, mal) => {
@@ -383,9 +383,10 @@ test('la base local se amplía sin tocar lo anterior (versión 2 → 3)', async 
     await B2.guardarMensajes('x', [{ id: h, n: 1 }]);
     await B2.guardarMensajes('x', [{ id: h, n: 2 }], { fusionar: (p, q) => ({ ...q, previo: p.n }) });
     await B2.guardarMensajes('y', [{ id: h, n: 9 }]);
-    return { version: db.version, perfiles: await B2.listarPerfiles('x'), asociaciones: (await B2.leerMemoria('x')).asociaciones, mensajes: await B2.leerMensajes('x'), otro: await B2.leerMensajes('y'), almacenes: [...db.objectStoreNames] };
+    await B2.guardarModelos('x', { poner: [{ id: 'm-1', proveedor: 'perfil:p' }] });
+    return { version: db.version, perfiles: await B2.listarPerfiles('x'), asociaciones: (await B2.leerMemoria('x')).asociaciones, mensajes: await B2.leerMensajes('x'), otro: await B2.leerMensajes('y'), modelos: await B2.leerModelos('x'), deOtro: await B2.leerModelos('y'), almacenes: [...db.objectStoreNames] };
   });
-  expect(r).toMatchObject({ version: 3, perfiles: [{ id: '1' }], asociaciones: [{ id: '2' }], otro: [{ n: 9 }], almacenes: ['asociaciones', 'borradores', 'fotos', 'historial', 'mensajes', 'perfiles', 'proveedores'] });
+  expect(r).toMatchObject({ version: 4, perfiles: [{ id: '1' }], asociaciones: [{ id: '2' }], otro: [{ n: 9 }], modelos: [{ id: 'm-1' }], deOtro: [], almacenes: ['asociaciones', 'borradores', 'fotos', 'historial', 'mensajes', 'modelos', 'perfiles', 'proveedores'] });
   expect(r.mensajes).toEqual([{ id: 'b'.repeat(64), n: 2, previo: 1 }]);
   expect(problemas).toEqual([]);
 });
