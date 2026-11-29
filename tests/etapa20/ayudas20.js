@@ -98,8 +98,11 @@ export const fichas = (page) => importador(page).locator('.importador-ficha');
 export const radioPublico = (f, nombre) => f.getByRole('group', { name: /^Público en la tienda/ }).getByRole('radio', { name: nombre, exact: true });
 export const estadoLocal = (page) => importador(page).locator('#importador-local-estado');
 
-export async function entrarAlPanel(page, usuario) {
+export async function entrarAlPanel(page, usuario, { seguirVistas = true } = {}) {
   const problemas = vigilar(page);
+  if (seguirVistas) seguirLasVistas(page); // rediseño: ver `seguirLasVistas`
+
+
   await configurarPanel(page);
   await page.goto(`${process.env.SITIO || 'http://127.0.0.1:8770'}/admin/`);
   await ingresar(page, usuario);
@@ -107,9 +110,108 @@ export async function entrarAlPanel(page, usuario) {
   await expect(page.locator('#tablero')).not.toHaveAttribute('aria-busy', 'true');
   return problemas;
 }
+/* Rediseño: el importador tiene vistas (Importar · Revisar · Lote · Novedades). Va a una vista si hay un lote a la vista. */
+export async function irAVista(page, nombre) {
+  const b = importador(page).locator(`#importador-nav-${nombre}`);
+  if (!(await b.isVisible().catch(() => false))) return;
+  if ((await b.getAttribute('aria-current')) !== 'page') await b.click();
+  await expect(importador(page)).toHaveAttribute('data-vista', nombre);
+}
+/* Rediseño: las vistas del importador (Importar · Revisar · Lote · Novedades) muestran una zona a la vez, y lo que está en
+   una vista oculta no se ve por rol ni por etiqueta. Las pruebas anteriores al rediseño actúan sobre fichas, revisiones y
+   novedades sin cambiar de vista: con `seguirLasVistas(page)` (lo activa `entrarAlPanel`) cada acción o comprobación
+   sobre un elemento del importador pasa antes a la vista que lo contiene, como haría quien usa el panel. No cambia qué
+   se comprueba. Las pruebas del rediseño lo desactivan (`dejarDeSeguirLasVistas`): comprueban a qué vista lleva cada
+   recorrido. */
+const VISTA_DE_SECCION = {
+  'imp-entrada': 'importar', 'imp-revisar-vacio': 'revisar', 'imp-pegado': 'revisar', 'imp-chat': 'revisar', 'imp-pdf': 'revisar',
+  'imp-lote-inicio': 'lote', 'imp-ajustes': 'lote', 'imp-reparto': 'lote', 'imp-fichas': 'lote', 'imp-fichas-zona': 'lote', 'imp-novedades': 'novedades'
+};
+// Pasa a la vista que contiene el elemento y lo devuelve. Si no se encuentra en la vista actual (tras un momento, por si
+// está apareciendo), prueba las demás (Novedades solo si ya está abierta: abrirla compara con el inventario).
+// mostrar: false para lo que no necesita verse (un recuento, un texto, un valor): si ya se encuentra, no cambia de vista.
+export async function verEn(locator, { timeout = 15000, mostrar = true } = {}) {
+  const page = locator.page();
+  const seccionDe = async () => {
+    try {
+      if (!(await locator.count())) return null;
+      return await locator.first().evaluate((n) => {
+        const s = n.closest('#importador-cuerpo > *');
+        if (!s) return ''; // cabecera, pie, lista de borradores…
+        return s.classList.contains('importador-agregar') ? 'imp-fichas' : s.id;
+      });
+    } catch { return null; }
+  };
+  const inicio = Date.now();
+  for (;;) {
+    const seccion = await seccionDe();
+    if (seccion !== null) {
+      const vista = VISTA_DE_SECCION[seccion];
+      if (vista && mostrar) await irAVista(page, vista);
+      return locator;
+    }
+    if (Date.now() - inicio > timeout) return locator; // que la acción o la comprobación digan qué falta
+    const actual = await importador(page).getAttribute('data-vista').catch(() => null);
+    if (actual && Date.now() - inicio > 600) {
+      const otras = ['revisar', 'lote', 'importar'];
+      if (await importador(page).locator('#imp-novedades').count()) otras.push('novedades');
+      for (const v of otras.filter((x) => x !== actual)) {
+        await irAVista(page, v);
+        if ((await seccionDe()) !== null) return locator;
+      }
+      await irAVista(page, actual);
+      await page.waitForTimeout(800);
+    } else await page.waitForTimeout(150);
+  }
+}
+const seguidas = new WeakSet();
+let buscandoVista = false; // la propia búsqueda (clics en las vistas) no vuelve a buscar
+// Acciones (piden ver el elemento) y lecturas que lo esperan (basta con encontrarlo). `count`, `all` e `isVisible`
+// responden al momento y no se tocan.
+const ACCIONES = ['click', 'dblclick', 'check', 'uncheck', 'setChecked', 'fill', 'press', 'pressSequentially', 'type', 'selectOption', 'setInputFiles', 'focus', 'hover', 'tap', 'scrollIntoViewIfNeeded'];
+const LECTURAS = ['evaluate', 'textContent', 'innerText', 'innerHTML', 'inputValue', 'getAttribute', 'isChecked'];
+// Comprobaciones de ausencia y del foco: no se cambia de vista (cambiarla alteraría lo que comprueban). Las demás
+// buscan el elemento; solo «visible» y «en pantalla» piden además verlo.
+const SIN_VISTA = /^to\.be\.(hidden|attached|detached|focused)/;
+const esAusencia = (expresion, o) => SIN_VISTA.test(expresion)
+  || (expresion === 'to.be.visible' && o?.isNot)
+  || (expresion === 'to.have.count' && (o?.isNot || !(o?.expectedNumber > 0)));
+const pideVerlo = (expresion) => expresion === 'to.be.visible' || expresion === 'to.be.in.viewport';
+function delImportador(locator) {
+  return seguidas.has(locator.page()) && !buscandoVista && String(/** @type {any} */ (locator)._selector).includes('#importador');
+}
+async function conVista(locator, timeout, mostrar) {
+  buscandoVista = true;
+  try { await verEn(locator, { timeout, mostrar }); } finally { buscandoVista = false; }
+}
+export function seguirLasVistas(page) {
+  seguidas.add(page);
+  const proto = Object.getPrototypeOf(page.locator('body'));
+  if (proto.__sigueLasVistas) return;
+  proto.__sigueLasVistas = true;
+  for (const m of [...ACCIONES, ...LECTURAS]) {
+    const original = proto[m];
+    const mostrar = ACCIONES.includes(m);
+    proto[m] = async function (...args) {
+      if (delImportador(this)) await conVista(this, 15000, mostrar);
+      return original.apply(this, args);
+    };
+  }
+  const esperar = proto._expect; // lo usan las comprobaciones `expect(locator)…` de Playwright
+  proto._expect = async function (expresion, opciones) {
+    if (!esAusencia(expresion, opciones) && delImportador(this)) await conVista(this, opciones?.timeout || 5000, pideVerlo(expresion));
+    return esperar.call(this, expresion, opciones);
+  };
+
+}
+export function dejarDeSeguirLasVistas(page) { seguidas.delete(page); }
+
+/* Abre el importador. Se abre en «Importar» (el inicio); estas pruebas trabajan sobre las fichas, así que pasan a «Lote»
+   (la apertura en sí la comprueban las pruebas del rediseño, sin esta ayuda). */
 export async function abrirImportador(page) {
   await page.getByRole('button', { name: 'Importar desde WhatsApp' }).click();
   await expect(importador(page)).toBeVisible();
+  await irAVista(page, 'lote');
 }
 export async function recargar(page, problemas, browserName) {
   const desde = problemas.length;
@@ -124,6 +226,7 @@ export async function esperarGuardadoLocal(page) {
 }
 // Pega varios mensajes juntos, revisa la separación y devuelve la sección.
 export async function pegarVarias(page, textoPegado) {
+  await irAVista(page, 'importar');
   await importador(page).getByRole('button', { name: 'Pegar varias publicaciones' }).click();
   const s = importador(page).locator('#imp-pegado');
   await s.getByLabel(PEGADO).fill(textoPegado);

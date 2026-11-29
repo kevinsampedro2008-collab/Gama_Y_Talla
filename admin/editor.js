@@ -71,6 +71,13 @@
   let ed = null;          // estado del formulario abierto
   let borrador = null;    // formulario sin guardar conservado al perder la sesión
   let enCurso = false;    // un guardado o un cambio de estado en marcha
+  /* Reserva de la operación del formulario (guardar, publicar, cambiar de estado, nuevo plazo o comprobar). Se toma de
+     forma SÍNCRONA al entrar, antes de la primera espera (la comprobación de días decimales, el acceso, la escritura),
+     y desactiva los controles: un doble clic o un clic más el envío del formulario no inician una segunda operación.
+     Dura hasta que la operación termina, también al delegar (guardar → publicar, comprobar → publicar, respuesta
+     perdida → comprobar: quien delega pasa su reserva). Solo la libera quien la tomó, así que una respuesta tardía no
+     libera la de otra operación; cerrar el formulario (al perder la sesión) la suelta. */
+  let reserva = null;
   let claves = 0;
   let origen = null;      // el botón que abrió el editor: recibe el foco al cerrarlo
 
@@ -172,7 +179,7 @@
           galeria: [...(v.fotos || [])].map((f) => f.ruta),
           entradaTalla: "", errorTalla: ""
         })),
-      plazo: P().desdeServidor(p.dias_publicacion), plazoGuardado: Number.isInteger(p.dias_publicacion) ? p.dias_publicacion : null,
+      plazo: P().desdeServidor(p.dias_publicacion), plazoGuardado: P().normalizar(p.dias_publicacion),
       publicadoHasta: typeof p.publicado_hasta === "string" ? p.publicado_hasta : null, errorPlazo: "",
       operaciones: anterior?.operaciones || new Set(), pendiente: null, subidasSesion: anterior?.subidasSesion || new Set(),
       // Archivos que estuvieron alguna vez en una galería guardada: nunca se borran solos (quedan en
@@ -259,8 +266,9 @@
     if (e.modo === "crear") return v.valor === null ? {} : { dias_publicacion: v.valor };
     return v.valor === e.plazoGuardado ? {} : { dias_publicacion: v.valor };
   }
-  // La elección escrita cuenta como cambio aunque aún no sea válida (así «Guardar» la valida).
-  const firma = (e) => JSON.stringify([datosParaGuardar(e), e.plazo?.modo, e.plazo?.modo === "dias" ? String(e.plazo.dias).trim() : ""]);
+  // La elección escrita cuenta como cambio aunque aún no sea válida (así «Guardar» la valida). Por su valor: «2,5» y
+  // «2.5» son la misma duración.
+  const firma = (e) => JSON.stringify([datosParaGuardar(e), e.plazo?.modo, e.plazo?.modo === "dias" ? (P().validarDias(e.plazo.dias).dias ?? String(e.plazo.dias).trim()) : ""]);
   // Cambios del formulario sin contar la duración: para iniciar un plazo nuevo no hace falta guardar antes.
   const sucioSinPlazo = (e = ed) => Boolean(e) && (firma({ ...e, plazo: P().desdeServidor(e.plazoGuardado) }) !== e.firmaGuardada || fotosEnCurso(e));
   const fotosEnCurso = (e = ed) => e.variantes.some((v) => v.fotos.some((f) => !["guardada", "subida"].includes(f.estado)));
@@ -280,9 +288,9 @@
     exigir(d.descripcion.trim().length <= LIM.descripcion, "ed-descripcion", "La descripción admite hasta 2000 caracteres.");
     exigir(/^-?[0-9]{1,6}$/.test(String(d.orden).trim() || "0"), "ed-orden", "El orden debe ser un número entero.");
     exigir(ed.variantes.length >= 1, "ed-agregar-color", "Agrega al menos un color.");
-    // Etapa 24: duración entera de 1 a 365 días.
+    // Etapa 24: duración de 1 a 365 días con hasta dos decimales (solo enteros si el servidor no admite decimales).
     if (plazoPublicacion !== false && ed.plazo?.modo === "dias") {
-      const v = P().validarDias(ed.plazo.dias);
+      const v = P().validarDias(ed.plazo.dias, { soloEnteros: P().decimales() === false });
       ed.errorPlazo = v.error || "";
       exigir(!v.error, "ed-plazo-eleccion-numero", v.error);
     } else if (ed) ed.errorPlazo = "";
@@ -425,9 +433,9 @@
     const productos = panel().productos();
     const unicos = (campo) => [...new Set(productos.map((p) => p[campo]).filter(Boolean))].sort((a, b) => a.localeCompare(b, "es"));
 
-    const modelo = nodo("section", "editor-seccion");
+    const modelo = nodo("section", "editor-seccion editor-seccion-datos");
     modelo.setAttribute("aria-labelledby", "ed-modelo-titulo");
-    const h = nodo("h3", "editor-seccion-titulo", "Datos del modelo");
+    const h = nodo("h3", "editor-seccion-titulo", "Datos generales");
     h.id = "ed-modelo-titulo";
     const d = ed.datos;
     const fila1 = nodo("div", "campos-fila");
@@ -515,9 +523,9 @@
       campo({ id: "ed-descripcion", etiqueta: "Descripción (opcional)", valor: d.descripcion, tipo: "textarea", max: LIM.descripcion, ayuda: "Solo información real del modelo. La tienda la muestra en «Sobre este modelo».", datos: { campo: "descripcion" } }),
       marcas, listaDatos("ed-marcas", unicos("marca")));
 
-    const colores = nodo("section", "editor-seccion");
+    const colores = nodo("section", "editor-seccion editor-seccion-colores");
     colores.setAttribute("aria-labelledby", "ed-colores-titulo");
-    const hc = nodo("h3", "editor-seccion-titulo", "Colores, precios, tallas y fotos");
+    const hc = nodo("h3", "editor-seccion-titulo", "Colores, fotos, precios y tallas");
     hc.id = "ed-colores-titulo";
     const nota = nodo("p", "editor-nota", "Las tallas nuevas quedan «por revisar». Para confirmar disponibilidad usa las acciones del tablero («Confirmó el proveedor» o «Nueva publicación»): guardar aquí no confirma ni renueva nada.");
     const lista = nodo("ol", "editor-variantes");
@@ -525,14 +533,152 @@
     for (const v of ed.variantes) lista.append(pintarVariante(v));
     const agregar = boton("Agregar color", "agregar-color");
     agregar.id = "ed-agregar-color";
-    colores.append(hc, nota, lista, agregar);
+    colores.append(hc, nota, pintarSelectorVariantes(), lista, agregar);
 
-    cuerpo.replaceChildren(modelo, pintarSeccionPlazo(), colores);
-    if (ed.modo === "editar") cuerpo.append(pintarSinUsar());
+    /* Rediseño: el orden del trabajo (datos generales, colores, publicación y duración) y, en escritorio, un resumen de
+       la zapatilla al lado (en celular no se muestra: una columna, el elemento activo primero). */
+    const principal = nodo("div", "editor-principal");
+    principal.append(modelo, colores, pintarSeccionPlazo());
+    if (ed.modo === "editar") principal.append(pintarSinUsar());
+    cuerpo.replaceChildren(principal, pintarResumen());
     pintarCabecera();
   }
 
+  /* Rediseño · resumen de la zapatilla (escritorio): modelo, público, categoría, colores con su miniatura o muestra,
+     tallas, precios y publicación. Solo informa: se actualiza al escribir y cada color lleva a su formulario. */
+  function pintarResumen() {
+    const a = nodo("aside", "editor-resumen");
+    a.id = "ed-resumen";
+    a.setAttribute("aria-label", "Resumen de la zapatilla");
+    const d = ed.datos;
+    const nombre = [d.marca, d.nombre].map((x) => String(x || "").trim()).filter(Boolean).join(" ") || "Zapatilla sin nombre";
+    a.append(nodo("p", "editor-resumen-etiqueta", ed.modo === "crear" ? "Nueva zapatilla" : "Resumen"), nodo("p", "editor-resumen-nombre", nombre));
+    const publico = PUBLICOS.find(([v]) => v === d.publico)?.[1] || "Público sin elegir";
+    a.append(nodo("p", "editor-resumen-dato", [publico, String(d.categoria || "").trim() || "Sin categoría"].join(" · ")));
+    const precios = ed.variantes.map((v) => Number(String(v.precio).replace(/\D/g, ""))).filter((n) => n > 0);
+    const tallas = ed.variantes.reduce((n, v) => n + v.tallas.length, 0);
+    const fotosN = ed.variantes.reduce((n, v) => n + v.fotos.filter((f) => !f.quitada).length, 0);
+    const rango = precios.length ? (Math.min(...precios) === Math.max(...precios) ? `$${Math.min(...precios).toLocaleString("es-CO")}` : `$${Math.min(...precios).toLocaleString("es-CO")} a $${Math.max(...precios).toLocaleString("es-CO")}`) : "sin precio";
+    a.append(nodo("p", "editor-resumen-dato", `${ed.variantes.length === 1 ? "1 color" : `${ed.variantes.length} colores`} · ${tallas === 1 ? "1 talla" : `${tallas} tallas`} · ${fotosN === 1 ? "1 foto" : `${fotosN} fotos`} · ${rango}`));
+    const lista = nodo("ul", "editor-resumen-colores");
+    ed.variantes.forEach((v, i) => {
+      const li = nodo("li");
+      const b = boton("", "variante-elegir", "editor-resumen-color", { variante: v.id });
+      const foto = fotoPrincipalDe(v);
+      const mini = nodo("span", "editor-resumen-mini");
+      if (foto) { const img = nodo("img"); img.src = foto; img.alt = ""; img.loading = "lazy"; mini.append(img); }
+      b.append(mini, nodo("span", "", v.color.trim() || `Color ${i + 1}`));
+      b.setAttribute("aria-label", `Ir al color ${v.color.trim() || i + 1}`);
+      if (v.id === varianteAbierta()) b.setAttribute("aria-current", "true");
+      li.append(b);
+      lista.append(li);
+    });
+    a.append(lista);
+    return a;
+  }
+  let resumenProgramado = 0;
+  function actualizarResumen() {
+    clearTimeout(resumenProgramado);
+    resumenProgramado = setTimeout(() => {
+      const r = document.getElementById("ed-resumen");
+      if (r && ed) r.replaceWith(pintarResumen());
+      // La etiqueta del selector de colores sigue al nombre que se escribe (el foco no está en el selector).
+      const sel = document.getElementById("ed-colores-selector");
+      if (sel && ed && !sel.contains(document.activeElement)) sel.replaceWith(pintarSelectorVariantes());
+    }, 150);
+  }
+
+  /* Rediseño · colores del editor. Con más de COLORES_ABIERTOS, uno abierto a la vez y los demás como una fila con su
+     miniatura, nombre, precio y tallas. Todo está en el estado (se guarda al escribir): abrir otro color no pierde nada y
+     los plegados cuentan igual para validar y guardar. Un error en un color plegado lo abre al guardar. */
+  const COLORES_ABIERTOS = 3;
+  let abierta = "";
+  const enAcordeon = () => ed && ed.variantes.length > COLORES_ABIERTOS;
+  function varianteAbierta() {
+    if (!ed?.variantes.length) return "";
+    return ed.variantes.some((v) => v.id === abierta) ? abierta : ed.variantes[0].id;
+  }
+  function repintarListaVariantes() {
+    const lista = document.getElementById("ed-variantes");
+    if (!lista) return;
+    lista.replaceChildren(...ed.variantes.map(pintarVariante));
+    document.getElementById("ed-colores-selector")?.replaceWith(pintarSelectorVariantes());
+    actualizarResumen();
+  }
+  /* Selector de colores (con más de COLORES_ABIERTOS): «Color 3 de 12 · ROJO», anterior y siguiente, y una miniatura por
+     color en su orden real; los que tienen un error se distinguen. Sin acordeón queda vacío (y oculto). */
+  function pintarSelectorVariantes() {
+    const caja = nodo("div", "importador-colores-selector editor-colores-selector");
+    caja.id = "ed-colores-selector";
+    if (!enAcordeon()) { caja.hidden = true; return caja; }
+    caja.setAttribute("role", "group");
+    caja.setAttribute("aria-label", "Colores de la zapatilla");
+    const n = ed.variantes.length;
+    const i = Math.max(0, ed.variantes.findIndex((v) => v.id === varianteAbierta()));
+    const actual = ed.variantes[i];
+    const estado = nodo("p", "importador-colores-estado", `Color ${i + 1} de ${n} · ${actual.color.trim() || "sin nombre"}`);
+    const ant = boton("Anterior", "variante-elegir", "boton boton-secundario boton-mini", { variante: ed.variantes[(i - 1 + n) % n].id });
+    ant.setAttribute("aria-label", `Color anterior (${((i - 1 + n) % n) + 1} de ${n})`);
+    const sig = boton("Siguiente", "variante-elegir", "boton boton-secundario boton-mini", { variante: ed.variantes[(i + 1) % n].id });
+    sig.setAttribute("aria-label", `Color siguiente (${((i + 1) % n) + 1} de ${n})`);
+    const chips = nodo("div", "importador-colores-chips");
+    ed.variantes.forEach((v, j) => {
+      const nombre = v.color.trim();
+      const conError = ultimosErrores.some((e) => e.campo && e.campo.startsWith(`ed-v-${v.id}-`));
+      const chip = boton("", "variante-elegir", `importador-color-chip${conError ? " es-error" : ""}${v.activa ? "" : " es-inactiva"}`, { variante: v.id });
+      const foto = fotoPrincipalDe(v);
+      if (foto) { const img = nodo("img"); img.src = foto; img.alt = ""; img.loading = "lazy"; chip.append(img); }
+      chip.append(nodo("span", "importador-color-chip-numero", String(j + 1)));
+      chip.setAttribute("aria-label", `Abrir el color ${nombre || j + 1}${conError ? ", con errores" : ""}`);
+      chip.title = `${j + 1} · ${nombre || "sin nombre"}`;
+      if (v.id === varianteAbierta()) chip.setAttribute("aria-current", "true");
+      chips.append(chip);
+    });
+    const fila = nodo("div", "importador-colores-fila");
+    fila.append(ant, chips, sig);
+    caja.append(estado, fila);
+    return caja;
+  }
+  // Abre un color (si estaba plegado) y lo lleva a la vista. Devuelve true si cambió.
+  function abrirVariante(id, { foco = true } = {}) {
+    const cambia = enAcordeon() && varianteAbierta() !== id;
+    abierta = id;
+    if (cambia) { repintarListaVariantes(); marcarErrores(ultimosErrores); }
+    if (foco) {
+      const h = document.getElementById(`ed-v-${id}-titulo`);
+      h?.scrollIntoView({ block: "start" });
+      h?.focus({ preventScroll: true });
+    }
+    return cambia;
+  }
+  let ultimosErrores = [];
+  // Un color que no es el elegido: queda en la página (oculto) con su orden e identificador; se elige en el selector.
+  function pintarVariantePlegada(v) {
+    const i = ed.variantes.indexOf(v);
+    const li = nodo("li", `editor-variante es-plegada${v.activa ? "" : " es-inactiva"}`);
+    li.id = `ed-v-${v.id}`;
+    li.dataset.variante = v.id;
+    li.hidden = true;
+    const b = nodo("div", "editor-variante-fila");
+    const foto = fotoPrincipalDe(v);
+    const mini = nodo("span", "editor-variante-mini");
+    if (foto) { const img = nodo("img"); img.src = foto; img.alt = ""; img.loading = "lazy"; mini.append(img); }
+    else mini.append(nodo("span", "", String(i + 1)));
+    const titulo = nodo("h4", "editor-variante-nombre", v.color.trim() || `Color ${i + 1}`);
+    titulo.id = `ed-v-${v.id}-titulo`;
+    titulo.tabIndex = -1;
+    const precio = Number(String(v.precio).replace(/\D/g, ""));
+    const datos = nodo("span", "editor-variante-datos", `${precio > 0 ? `$${precio.toLocaleString("es-CO")}` : "Sin precio"} · ${v.tallas.length === 1 ? "1 talla" : `${v.tallas.length} tallas`} · ${v.fotos.filter((f) => !f.quitada).length} fotos${v.activa ? "" : " · oculto en la tienda"}`);
+    const texto = nodo("span", "editor-variante-texto");
+    texto.append(titulo, datos);
+    b.append(mini, texto, nodo("span", "codigo codigo-suave", v.codigoGuardado || "nuevo"));
+    li.setAttribute("aria-labelledby", titulo.id);
+    li.append(b);
+    return li;
+  }
+
   function pintarVariante(v) {
+    if (enAcordeon() && v.id !== varianteAbierta()) return pintarVariantePlegada(v);
     const i = ed.variantes.indexOf(v);
     const li = nodo("li", `editor-variante${v.activa ? "" : " es-inactiva"}`);
     li.id = `ed-v-${v.id}`;
@@ -1082,7 +1228,7 @@
     const sec = nodo("section", "editor-seccion editor-plazo");
     sec.id = "ed-plazo";
     sec.setAttribute("aria-labelledby", "ed-plazo-titulo");
-    const h = nodo("h3", "editor-seccion-titulo", "Publicación en la tienda");
+    const h = nodo("h3", "editor-seccion-titulo", "Publicación y duración");
     h.id = "ed-plazo-titulo";
     h.tabIndex = -1;
     const estado = nodo("p", "editor-plazo-estado");
@@ -1116,6 +1262,22 @@
       : "Empieza un plazo nuevo desde que el servidor lo confirme, con la duración elegida arriba: la fecha límite actual se reemplaza.");
     explica.id = "ed-plazo-explica";
     acciones.append(b, explica);
+  }
+
+  // Toma la reserva (o null si hay otra operación en marcha). Ver «reserva».
+  function reservar(tipo) {
+    if (!ed || enCurso || reserva) return null;
+    reserva = { tipo, formulario: ed };
+    enCurso = true;
+    pintarBotones();
+    return reserva;
+  }
+  // La libera solo si sigue siendo la suya (una operación anterior no libera la de otra).
+  function liberar(propia) {
+    if (!propia || reserva !== propia) return;
+    reserva = null;
+    enCurso = false;
+    if (ed) pintarBotones();
   }
 
   async function abrir(productoId, desdeBorrador = false, disparador = null) {
@@ -1155,7 +1317,9 @@
     $("#editor-salida").hidden = true;
     $("#editor-botones").hidden = false;
     pintarTodo();
+    comprobarDecimalesPlazo();
     if (!dialogo.open) { bloquearFondo(); dialogo.showModal(); }
+
     if (disparador?.dataset?.enfocar === "plazo") {
       const h = document.getElementById("ed-plazo-titulo");
       h?.scrollIntoView({ block: "start" });
@@ -1174,6 +1338,7 @@
     for (const v of ed?.variantes || []) for (const f of v.fotos) if (f.vistaPrevia && !f.conservarVista) URL.revokeObjectURL(f.vistaPrevia);
     ed = null;
     enCurso = false;
+    reserva = null; // una operación que siga en camino ya no toca nada ni libera la reserva de otra
     if (dialogo.open) { dialogo.close(); liberarFondo(); }
     $("#editor-cuerpo").replaceChildren();
     const destino = origen?.isConnected ? origen : document.querySelector("#boton-nuevo");
@@ -1231,18 +1396,50 @@
 
   // ---------------------------------------------------------------- guardar
   async function guardar({ publicar = false, reintento = false } = {}) {
-    if (!ed || enCurso) return;
+    if (!ed || enCurso || reserva) return;
+    // La validación es síncrona y va ANTES de reservar (con los campos activos, el foco puede ir al primer error).
+    // Entre la entrada, la validación y la reserva no hay ninguna espera: ninguna otra activación puede colarse.
+    if (!validarParaGuardar()) return;
+    // Reserva antes de la primera espera: hasta que termine, otro clic o el envío del formulario no hacen nada.
+    const propia = reservar("guardar");
+    if (!propia) return;
+    const formulario = ed;
+    const vigente = () => ed === formulario && reserva === propia;
+    let enfocar = null;
+    try {
+      enfocar = await guardarReservado({ publicar, reintento, propia, formulario, vigente });
+    } finally {
+      liberar(propia);
+    }
+    // Un campo que marcar (días no admitidos): con los controles ya activos.
+    if (enfocar && ed === formulario && !enCurso) document.getElementById(enfocar)?.focus();
+  }
+  // Valida, marca los errores y enfoca el primero. true: se puede guardar.
+  function validarParaGuardar() {
     error("");
     const errores = validar();
+    ultimosErrores = errores;
+    // Rediseño: el color del primer campo con error se abre (si estaba plegado) antes de marcarlo y enfocarlo.
+    const primero = errores.find((e) => e.campo);
+    const delColor = primero ? ed.variantes.find((v) => primero.campo.startsWith(`ed-v-${v.id}-`)) : null;
+    if (delColor) abrirVariante(delColor.id, { foco: false });
+    // El selector marca los colores con errores (aunque el primero ya esté abierto).
+    document.getElementById("ed-colores-selector")?.replaceWith(pintarSelectorVariantes());
     marcarErrores(errores);
     if (errores.length) {
       error(errores.map((e) => e.mensaje).join(" "));
-      const primero = errores.find((e) => e.campo);
       if (primero) document.getElementById(primero.campo)?.focus();
-      return;
+      return false;
     }
-    // Sin cambios y oculta: «Publicar» no necesita guardar nada.
-    if (publicar && ed.modo === "editar" && !sucio() && !ed.pendiente) { await cambiarEstado("publicar"); return; }
+    return true;
+  }
+  // Devuelve el id de un campo que enfocar al terminar (o nada).
+  async function guardarReservado({ publicar, reintento, propia, formulario, vigente }) {
+    // Días con decimales: solo si el servidor confirma que los admite; si no, no se envía nada.
+    if (!(await plazoAdmitido(plazoParaGuardar(ed).dias_publicacion, formulario))) return vigente() ? "ed-plazo-eleccion-numero" : null;
+    if (!vigente()) return null;
+    // Sin cambios y oculta: «Publicar» no necesita guardar nada (publica con esta misma reserva).
+    if (publicar && ed.modo === "editar" && !sucio() && !ed.pendiente) { await cambiarEstado("publicar", { reserva: propia }); return; }
 
     const datos = datosParaGuardar();
     // Con el esquema anterior no se envían códigos: el servidor los ignoraría.
@@ -1273,30 +1470,24 @@
     ed.operaciones.add(ed.pendiente.operacion);
     const op = ed.pendiente;
 
-    enCurso = true;
-    pintarBotones();
     resultado(ed.modo === "crear" ? "Guardando la zapatilla…" : "Guardando los cambios…");
-    try {
-      const acceso = await panel().comprobarAcceso();
-      if (!ed) return;
-      if (acceso.estado !== "admin") {
-        // Nada se envió: el formulario se conserva y se pide volver a entrar.
-        if (acceso.estado === "red") { ed.pendiente = null; resultado("No pudimos comprobar tu sesión. Revisa tu conexión; tus datos siguen en el formulario.", [], "aviso"); return; }
-        ed.pendiente = null;
-        enCurso = false;
-        await panel().aplicarAcceso(acceso);
-        return;
-      }
-      let r;
-      try {
-        r = await panel().cliente().rpc("fn_admin_guardar_producto", { p_datos: datos, p_version: op.crear ? null : op.version, p_operacion: op.operacion });
-      } catch { r = { error: { status: 0 } }; }
-      if (!ed) return;
-      await tratarRespuestaGuardado(r, op);
-    } finally {
-      enCurso = false;
-      if (ed) pintarBotones();
+    const acceso = await panel().comprobarAcceso();
+    if (!vigente()) return;
+    if (acceso.estado !== "admin") {
+      // Nada se envió: el formulario se conserva y se pide volver a entrar.
+      if (acceso.estado === "red") { ed.pendiente = null; resultado("No pudimos comprobar tu sesión. Revisa tu conexión; tus datos siguen en el formulario.", [], "aviso"); return; }
+      ed.pendiente = null;
+      liberar(propia);
+      await panel().aplicarAcceso(acceso);
+      return;
     }
+    let r;
+    try {
+      r = await panel().cliente().rpc("fn_admin_guardar_producto", { p_datos: datos, p_version: op.crear ? null : op.version, p_operacion: op.operacion });
+    } catch { r = { error: { status: 0 } }; }
+    // Una respuesta tardía (formulario cerrado o reemplazado) no toca nada.
+    if (!vigente()) return;
+    await tratarRespuestaGuardado(r, op, propia);
   }
 
   const tipoError = (r) => {
@@ -1313,15 +1504,15 @@
     return "otro";
   };
 
-  async function tratarRespuestaGuardado(r, op) {
+  async function tratarRespuestaGuardado(r, op, propia) {
     if (!r.error) {
-      await confirmarGuardado(r.data, op);
+      await confirmarGuardado(r.data, op, false, propia);
       return;
     }
     const tipo = tipoError(r);
     if (tipo === "red") {
       resultado("Se perdió la respuesta del servidor. Comprobando qué ocurrió…", [], "aviso");
-      await comprobar();
+      await comprobar({ reserva: propia });
       return;
     }
     if (tipo === "conflicto") {
@@ -1329,7 +1520,7 @@
       try { detalle = JSON.parse(r.error.details || "{}"); } catch { detalle = {}; }
       // Al crear: el identificador ya existe. Solo este formulario lo conoce, así que lo creó
       // un guardado anterior de este mismo formulario; se comprueba por su operación.
-      if (op.crear && detalle.motivo === "existe") { await comprobar(); return; }
+      if (op.crear && detalle.motivo === "existe") { await comprobar({ reserva: propia }); return; }
       ed.pendiente = null;
       resultado(`${r.error.message || "Otra edición se guardó antes."} No se cambió nada y tus datos siguen en el formulario. Para continuar, carga la versión actual (perderás lo que no se guardó).`,
         [{ texto: "Cargar la versión actual", accion: "recargar-actual", principal: true }], "aviso");
@@ -1355,7 +1546,7 @@
     if (tipo === "no-existe") { error("Esta zapatilla ya no existe en el servidor."); resultado(""); return; }
     if (tipo === "sin-sesion" || tipo === "sin-permiso") {
       resultado("");
-      enCurso = false;
+      liberar(propia);
       await panel().aplicarAcceso(await panel().comprobarAcceso());
       return;
     }
@@ -1391,15 +1582,49 @@
   }
 
   // Estado de la duración pedida tras confirmar un guardado (ver confirmarGuardado). null = no se pidió ninguna.
+  // Se compara por valor (el servidor puede devolver 2.50 para 2.5).
   function estadoPlazoGuardado(pedido, respuesta, leido) {
     if (!pedido) return null;
     if (leido?.error || !leido?.data) return "sin-verificar";
     if (!("dias_publicacion" in leido.data)) return plazoPublicacion === false ? "sin-migracion" : "sin-verificar";
+    const igual = P().normalizar(leido.data.dias_publicacion) === (pedido.dias === null ? null : P().normalizar(pedido.dias));
     // Con la columna presente, una respuesta directa SIN la bandera viene de una función anterior a la migración.
-    if (respuesta && "estado" in respuesta && !respuesta.reconstruida && respuesta.plazo_publicacion !== true && (leido.data.dias_publicacion ?? null) !== pedido.dias) return "sin-migracion";
-    return (leido.data.dias_publicacion ?? null) === pedido.dias ? "guardada" : "distinta";
+    if (respuesta && "estado" in respuesta && !respuesta.reconstruida && respuesta.plazo_publicacion !== true && !igual) return "sin-migracion";
+    return igual ? "guardada" : "distinta";
   }
-  async function confirmarGuardado(respuesta, op, comprobado = false) {
+  /* Etapa 24 (decimales): una duración fraccionaria solo se envía si el servidor confirma que la admite
+     (fn_plazo_capacidades). Si no la admite o no se puede comprobar, se marca el campo, se explica y no se envía
+     nada (nunca una fracción como si fuera un entero). Devuelve true si se puede seguir. */
+  async function plazoAdmitido(dias, formulario = ed) {
+    if (typeof dias !== "number" || Number.isInteger(dias)) return true;
+    const d = P().decimales() ?? await P().comprobarDecimales(panel().cliente());
+    if (ed !== formulario) return false; // el formulario ya no es el mismo: no se marca nada en otro
+    if (d === true) return true;
+
+    const aviso = d === false ? P().SOLO_ENTEROS : "No pudimos comprobar si el servidor admite días con decimales. Revisa tu conexión e inténtalo de nuevo: no se envió nada.";
+    ed.errorPlazo = aviso;
+    repintarCampoPlazo();
+    error(aviso);
+    return false; // quien la llamó enfoca el campo al terminar, con los controles ya activos
+
+  }
+  // Vuelve a pintar la sección de la duración (al saber que el servidor solo admite enteros, o con un error).
+  function repintarCampoPlazo() {
+    const viejo = document.getElementById("ed-plazo");
+    if (!viejo || !ed) return;
+    const enfocado = viejo.contains(document.activeElement) ? document.activeElement.id : null;
+    viejo.replaceWith(pintarSeccionPlazo());
+    pintarPlazo();
+    if (enfocado) document.getElementById(enfocado)?.focus({ preventScroll: true });
+  }
+  // Al abrir: ¿admite decimales este servidor? (solo lectura). Si no, el campo lo dice antes de escribir nada.
+  function comprobarDecimalesPlazo() {
+    if (plazoPublicacion === false || P().decimales() !== null) return;
+    P().comprobarDecimales(panel().cliente()).then((d) => { if (d === false && ed) repintarCampoPlazo(); }, () => {});
+  }
+  // propia: la reserva de la operación que confirma (guardar o comprobar); publicar después la usa.
+  async function confirmarGuardado(respuesta, op, comprobado = false, propia = null) {
+    const formulario = ed;
     const publicarDespues = op.publicar;
     ed.pendiente = null;
     ed.modo = "editar";
@@ -1407,7 +1632,7 @@
     ed.codigo = respuesta?.codigo_interno || ed.codigo;
     // Se relee del servidor: códigos asignados, estados de las tallas y la galería guardada.
     const leido = await leerProducto(ed.id);
-    if (!ed) return;
+    if (ed !== formulario || (propia && reserva !== propia)) return;
     if (respuesta?.codigos_editables === true) codigosEditables = true;
     const sinAplicar = codigosSinAplicar(op.codigos, leido.data);
     if (sinAplicar.length) codigosEditables = false;
@@ -1456,7 +1681,7 @@
     const avisoForma = formasSinGuardar
       ? " Atención: cómo se muestra cada color no se guardó. Este servidor todavía no lo admite (falta aplicar la migración 20261117010000); la tienda usa el círculo. Lo demás sí se guardó."
       : "";
-    const leidaDias = leido.data?.dias_publicacion ?? null;
+    const leidaDias = P().normalizar(leido.data?.dias_publicacion);
     const avisoPlazo = plazoSinGuardar
       ? " Atención: la duración de la publicación no se guardó. Este servidor todavía no la admite (falta aplicar la migración 20261126010000): no quedó ningún vencimiento programado. Lo demás sí se guardó."
       : plazo === "sin-verificar" ? " No pudimos leer la zapatilla para comprobar la duración de su publicación: vuelve a abrirla para verla (el guardado sí se confirmó)."
@@ -1468,8 +1693,8 @@
     if (publicarDespues && !ed.activo) {
       limpiarQuitadas(ed);
       resultado(`${base} Publicando…`, [], "ok");
-      enCurso = false;
-      await cambiarEstado("publicar", { trasGuardar: base });
+      // Con la misma reserva: entre guardar y publicar no cabe otra operación.
+      await cambiarEstado("publicar", { trasGuardar: base, reserva: propia });
       return;
     }
     resultado(`${base} ${ed.activo ? "Los cambios ya se ven en la tienda." : "La zapatilla sigue oculta en la tienda."}`, [], avisoCodigos || avisoExtras || avisoForma || (op.plazo && plazo !== "guardada") ? "aviso" : "ok");
@@ -1484,9 +1709,19 @@
     });
   }
 
-  // Solo lectura: ¿se aplicó la operación pendiente?
-  async function comprobar() {
+  // Solo lectura: ¿se aplicó la operación pendiente? Con su propia reserva (o la de quien la pide).
+  async function comprobar({ reserva: heredada = null } = {}) {
     if (!ed?.pendiente) return;
+    const propia = heredada || reservar("comprobar");
+    if (!propia) return;
+    try {
+      await comprobarReservado(propia);
+    } finally {
+      if (!heredada) liberar(propia);
+    }
+  }
+  async function comprobarReservado(propia) {
+    const formulario = ed;
     const op = ed.pendiente;
     let r;
     const leer = () => panel().cliente().from("productos").select(`id,version,ultima_operacion,activo,retirado_en${plazoPublicacion === false ? "" : ",dias_publicacion,publicado_hasta"}`).eq("id", ed.id).maybeSingle();
@@ -1495,7 +1730,7 @@
       // Una base sin la migración del plazo no es una lectura fallida: se vuelve a leer sin esas columnas.
       if (r.error && plazoPublicacion !== false && faltaPlazo(r.error)) { plazoPublicacion = false; r = await leer(); }
     } catch { r = { error: { status: 0 } }; }
-    if (!ed) return;
+    if (ed !== formulario || reserva !== propia) return;
     const acciones = [
       { texto: "Comprobar otra vez", accion: "comprobar" },
       { texto: op.tipo === "guardar" ? "Reintentar el guardado" : "Reintentar", accion: "reintentar", principal: true }
@@ -1507,7 +1742,7 @@
     }
     const actual = r.data;
     if (actual && actual.ultima_operacion === op.operacion) {
-      if (op.tipo === "guardar") await confirmarGuardado({ version: actual.version, estado: "aplicada", reconstruida: true }, op, true);
+      if (op.tipo === "guardar") await confirmarGuardado({ version: actual.version, estado: "aplicada", reconstruida: true }, op, true, propia);
       else confirmarEstado({ version: actual.version, activo: actual.activo, retirado: Boolean(actual.retirado_en), publicado_hasta: actual.publicado_hasta, dias_publicacion: actual.dias_publicacion }, op, true);
       return;
     }
@@ -1552,62 +1787,84 @@
   }
 
   // ------------------------------------------------- publicar, ocultar, retirar
-  async function cambiarEstado(accion, { reintento = false, trasGuardar = "" } = {}) {
-    if (!ed || enCurso || ed.modo !== "editar") return;
-    if (!reintento || !ed.pendiente || ed.pendiente.tipo !== "estado" || ed.pendiente.accion !== accion) {
+  // reserva: la de la operación que delega (guardar y publicar, comprobar y publicar); si no, se toma una propia.
+  async function cambiarEstado(accion, { reintento = false, trasGuardar = "", reserva: heredada = null } = {}) {
+    if (!ed || ed.modo !== "editar") return;
+    if (heredada ? reserva !== heredada : (enCurso || reserva)) return; // otra operación en marcha, o la que delegaba ya no está vigente
+    // Comprobaciones síncronas ANTES de reservar (pueden enfocar un campo, que debe estar activo). Hasta la reserva no
+    // hay ninguna espera: ninguna otra activación puede colarse.
+    const nueva = !reintento || !ed.pendiente || ed.pendiente.tipo !== "estado" || ed.pendiente.accion !== accion;
+    let dias;
+    if (nueva) {
       if (ed.pendiente) { resultado("Hay una operación sin confirmar. Comprueba primero su resultado.", [{ texto: "Comprobar el resultado", accion: "comprobar", principal: true }], "aviso"); return; }
-      let dias;
       if (accion === "plazo") {
         if (plazoPublicacion === false) { resultado("Este servidor todavía no admite la duración de la publicación (falta la migración 20261126010000). No se programó nada.", [], "aviso"); return; }
         // Con otros cambios sin guardar, la versión cambiaría por debajo de ellos: primero se guardan.
         if (sucioSinPlazo()) { resultado("Guarda primero los demás cambios del formulario; después inicia el nuevo plazo.", [], "aviso"); return; }
-        const v = P().valorDe(ed.plazo);
+        const v = P().valorDe(ed.plazo, { soloEnteros: P().decimales() === false });
         if (v.error) { ed.errorPlazo = v.error; pintarTodo(); document.getElementById("ed-plazo-eleccion-numero")?.focus(); resultado(v.error, [], "aviso"); return; }
         dias = v.valor;
+      }
+    }
+    // Reserva antes de la primera espera (comprobación de días decimales, sesión, escritura).
+    const propia = heredada || reservar("estado");
+    if (!propia) return;
+    const formulario = ed;
+    const vigente = () => ed === formulario && reserva === propia;
+    let enfocar = null;
+    try {
+      enfocar = await cambiarEstadoReservado(accion, { nueva, dias, trasGuardar, propia, vigente });
+    } finally {
+      if (!heredada) liberar(propia);
+    }
+    if (enfocar && ed === formulario && !enCurso) document.getElementById(enfocar)?.focus();
+  }
+  // Devuelve el id de un campo que enfocar al terminar (o nada).
+  async function cambiarEstadoReservado(accion, { nueva, dias, trasGuardar, propia, vigente }) {
+    const formulario = ed;
+    if (nueva) {
+      if (accion === "plazo") {
+        // Días con decimales: solo si el servidor confirma que los admite; si no, no se envía nada.
+        if (!(await plazoAdmitido(dias, formulario))) { if (!vigente()) return null; resultado(ed.errorPlazo || "", [], "aviso"); return "ed-plazo-eleccion-numero"; }
+        if (!vigente()) return null;
       }
       ed.pendiente = { tipo: "estado", accion, operacion: uuid(), version: ed.version, dias };
     }
     const op = ed.pendiente;
     ed.operaciones.add(op.operacion);
-    enCurso = true;
-    pintarBotones();
     const textos = { publicar: "Publicando…", ocultar: "Ocultando…", retirar: "Retirando…", restaurar: "Restaurando…", plazo: "Iniciando el nuevo plazo…" };
     resultado(`${trasGuardar ? `${trasGuardar} ` : ""}${textos[accion]}`);
-    try {
-      const acceso = await panel().comprobarAcceso();
-      if (!ed) return;
-      if (acceso.estado !== "admin") {
-        ed.pendiente = null;
-        if (acceso.estado === "red") { resultado("No pudimos comprobar tu sesión. Revisa tu conexión e inténtalo de nuevo.", [], "aviso"); return; }
-        enCurso = false;
-        await panel().aplicarAcceso(acceso);
-        return;
-      }
-      let r;
-      try {
-        r = accion === "plazo"
-          ? await panel().cliente().rpc("fn_admin_plazo_producto", { p_id: ed.id, p_dias: op.dias, p_version: op.version, p_operacion: op.operacion })
-          : await panel().cliente().rpc("fn_admin_estado_producto", { p_id: ed.id, p_accion: accion, p_version: op.version, p_operacion: op.operacion });
-      } catch { r = { error: { status: 0 } }; }
-      if (!ed) return;
-      if (!r.error) { confirmarEstado(r.data, op, false, trasGuardar); return; }
-      const tipo = tipoError(r);
-      if (tipo === "red") { resultado("Se perdió la respuesta del servidor. Comprobando qué ocurrió…", [], "aviso"); enCurso = false; await comprobar(); return; }
+    const acceso = await panel().comprobarAcceso();
+    if (!vigente()) return;
+    if (acceso.estado !== "admin") {
       ed.pendiente = null;
-      if (tipo === "conflicto") {
-        resultado("Otra edición de esta zapatilla se guardó antes. No se cambió nada. Carga la versión actual para continuar.", [{ texto: "Cargar la versión actual", accion: "recargar-actual", principal: true }], "aviso");
-        return;
-      }
-      if (tipo === "datos") {
-        resultado(`${trasGuardar ? `${trasGuardar} ` : ""}${r.error.message || "No se pudo completar la acción."}${accion === "publicar" ? " La zapatilla sigue oculta." : accion === "plazo" ? " El plazo no cambió." : ""}`, [], "aviso");
-        return;
-      }
-      if (tipo === "sin-sesion" || tipo === "sin-permiso") { enCurso = false; await panel().aplicarAcceso(await panel().comprobarAcceso()); return; }
-      resultado("El servidor no pudo completar la acción. No se cambió nada.", [], "aviso");
-    } finally {
-      enCurso = false;
-      if (ed) pintarBotones();
+      if (acceso.estado === "red") { resultado("No pudimos comprobar tu sesión. Revisa tu conexión e inténtalo de nuevo.", [], "aviso"); return; }
+      liberar(propia);
+      await panel().aplicarAcceso(acceso);
+      return;
     }
+    let r;
+    try {
+      r = accion === "plazo"
+        ? await panel().cliente().rpc("fn_admin_plazo_producto", { p_id: ed.id, p_dias: op.dias, p_version: op.version, p_operacion: op.operacion })
+        : await panel().cliente().rpc("fn_admin_estado_producto", { p_id: ed.id, p_accion: accion, p_version: op.version, p_operacion: op.operacion });
+    } catch { r = { error: { status: 0 } }; }
+    // Una respuesta tardía (formulario cerrado o reemplazado) no toca nada.
+    if (!vigente() || ed !== formulario) return;
+    if (!r.error) { confirmarEstado(r.data, op, false, trasGuardar); return; }
+    const tipo = tipoError(r);
+    if (tipo === "red") { resultado("Se perdió la respuesta del servidor. Comprobando qué ocurrió…", [], "aviso"); await comprobar({ reserva: propia }); return; }
+    ed.pendiente = null;
+    if (tipo === "conflicto") {
+      resultado("Otra edición de esta zapatilla se guardó antes. No se cambió nada. Carga la versión actual para continuar.", [{ texto: "Cargar la versión actual", accion: "recargar-actual", principal: true }], "aviso");
+      return;
+    }
+    if (tipo === "datos") {
+      resultado(`${trasGuardar ? `${trasGuardar} ` : ""}${r.error.message || "No se pudo completar la acción."}${accion === "publicar" ? " La zapatilla sigue oculta." : accion === "plazo" ? " El plazo no cambió." : ""}`, [], "aviso");
+      return;
+    }
+    if (tipo === "sin-sesion" || tipo === "sin-permiso") { liberar(propia); await panel().aplicarAcceso(await panel().comprobarAcceso()); return; }
+    resultado("El servidor no pudo completar la acción. No se cambió nada.", [], "aviso");
   }
 
   function confirmarEstado(respuesta, op, comprobado = false, trasGuardar = "") {
@@ -1621,7 +1878,7 @@
       ed.publicadoHasta = typeof respuesta.publicado_hasta === "string" ? respuesta.publicado_hasta : null;
       if ("dias_publicacion" in respuesta) {
         const otros = sucioSinPlazo();
-        ed.plazoGuardado = Number.isInteger(respuesta.dias_publicacion) ? respuesta.dias_publicacion : null;
+        ed.plazoGuardado = P().normalizar(respuesta.dias_publicacion);
         if (op.accion === "plazo") ed.plazo = P().desdeServidor(ed.plazoGuardado);
         if (!otros) ed.firmaGuardada = firma({ ...ed, plazo: P().desdeServidor(ed.plazoGuardado) });
       }
@@ -1922,6 +2179,8 @@
     const v = varianteDe(objetivo.dataset.variante);
     if (enCurso && !["cerrar"].includes(accion)) return;
     switch (accion) {
+      // Rediseño: abrir un color plegado (o ir a él desde el resumen).
+      case "variante-elegir": if (v) abrirVariante(v.id); break;
       case "cerrar": case "cancelar": intentarCerrar(); break;
       case "seguir": $("#editor-salida").hidden = true; $("#editor-botones").hidden = false; $('[data-editor="cancelar"]').focus(); break;
       case "descartar": { const formulario = ed; cerrar(); limpiarQuitadas(formulario, { descartando: true }); break; }
@@ -1943,7 +2202,9 @@
         const orden = Math.max(-1, ...ed.variantes.map((x) => x.orden)) + 1;
         const nueva = variantePorDefecto(orden);
         ed.variantes.push(nueva);
-        $("#ed-variantes").append(pintarVariante(nueva));
+        // Rediseño: el color nuevo queda abierto (con muchos colores, los demás se pliegan).
+        abierta = nueva.id;
+        if (enAcordeon()) repintarListaVariantes(); else { $("#ed-variantes").append(pintarVariante(nueva)); actualizarResumen(); }
         pintarBotones();
         document.getElementById(`ed-v-${nueva.id}-color`)?.focus();
         break;
@@ -1952,6 +2213,8 @@
         if (!v?.nueva) break;
         ed.variantes = ed.variantes.filter((x) => x !== v);
         document.getElementById(`ed-v-${v.id}`)?.remove();
+        // Rediseño: con pocos colores ya no hace falta plegar (y si seguía plegado, se repinta la lista).
+        repintarListaVariantes();
         pintarBotones();
         $("#ed-agregar-color").focus();
         break;
@@ -2104,6 +2367,8 @@
     const formulario = $("#editor-formulario");
     formulario.addEventListener("submit", (e) => { e.preventDefault(); guardar(); });
     dialogo.addEventListener("click", alClic);
+    // Rediseño: el resumen de la zapatilla (escritorio) sigue a lo que se escribe.
+    for (const tipo of ["input", "change"]) dialogo.addEventListener(tipo, () => { if (ed) actualizarResumen(); });
     dialogo.addEventListener("input", alEscribir);
     dialogo.addEventListener("change", alCambiar);
     dialogo.addEventListener("keydown", alTeclear);
@@ -2128,7 +2393,7 @@
     // Etapa 18: lo que comparte el importador (mismas reglas de tallas, precios, muestra y forma).
     comun: Object.freeze({
       racional, equivalentes, entero, crearCampoPresentacion, pintarTono, cerrarTono, pintarFormaElegida, normalizarTono, pintarVistaMuestra,
-      formaValida, tipoError, limpiarArchivoSinUso, bloquearFondo, liberarFondo, LIM, MUESTRA_HEX, SEGMENTOS, PUBLICOS,
+      formaValida, FORMAS, tipoError, limpiarArchivoSinUso, bloquearFondo, liberarFondo, LIM, MUESTRA_HEX, SEGMENTOS, PUBLICOS,
       /* Etapa 23: registro COMPLETO de un producto (con su versión) y el cuerpo con el que este formulario lo
          guardaría sin cambiar nada: colores, códigos, referencias, propiedades, tallas con activa_original y
          galerías. El importador parte de ahí para actualizar. */
@@ -2144,14 +2409,18 @@
       capacidadPublico: async () => { await comprobarPublicoYMuestras(); return publicoYMuestras; },
       // Etapa 24: ¿el servidor guarda la duración de la publicación? (migración 20261126010000)
       capacidadPlazo: async () => {
-        if (plazoPublicacion !== null) return plazoPublicacion;
-        try {
-          const r = await panel().cliente().from("productos").select("dias_publicacion").limit(1);
-          if (r.error && faltaPlazo(r.error)) plazoPublicacion = false;
-          else if (!r.error) plazoPublicacion = true;
-        } catch { /* sin red: se vuelve a preguntar después */ }
+        if (plazoPublicacion === null) {
+          try {
+            const r = await panel().cliente().from("productos").select("dias_publicacion").limit(1);
+            if (r.error && faltaPlazo(r.error)) plazoPublicacion = false;
+            else if (!r.error) plazoPublicacion = true;
+          } catch { /* sin red: se vuelve a preguntar después */ }
+        }
+        // Con la duración admitida, también si admite decimales (20261128010000): solo lectura.
+        if (plazoPublicacion === true && P().decimales() === null) await P().comprobarDecimales(panel().cliente());
         return plazoPublicacion;
       }
+
     })
   });
   document.addEventListener("DOMContentLoaded", preparar);

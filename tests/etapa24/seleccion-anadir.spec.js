@@ -9,7 +9,7 @@
 import { test, expect } from '@playwright/test';
 import {
   crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion,
-  seccion, verVista, casilla, cargarChat, avanceChat, contarEscrituras, propios, capturar24, totalFichas, irAFicha
+  seccion, verVista, casilla, cargarChat, avanceChat, contarEscrituras, propios, capturar24, totalFichas, irAFicha, irAVista
 } from './ayudas24.js';
 
 test.setTimeout(1800000); // ~200 fotos se optimizan de una en una (en WebKit, con repintados lentos: ver el límite en LEEME)
@@ -48,7 +48,9 @@ const pub = (page, texto) => seccion(page).locator('.importador-chat-grupo').fil
 const numero = async (page, texto) => Number((await pub(page, texto).locator('h4').first().textContent()).match(/Publicación (\d+)/)[1]);
 const lugar = (loc) => loc.evaluate((li) => Math.round(li.getBoundingClientRect().top - document.getElementById('importador-cuerpo').getBoundingClientRect().top));
 async function mostrarHasta(page, texto) {
-  while (!(await pub(page, texto).count())) await seccion(page).getByRole('button', { name: /^Mostrar \d+ más/ }).click();
+  await irAVista(page, 'revisar'); // rediseño: la revisión está en «Revisar» (y `count` no cambia de vista)
+  while
+ (!(await pub(page, texto).count())) await seccion(page).getByRole('button', { name: /^Mostrar \d+ más/ }).click();
 }
 const sinAvisoDeCierre = async (page) => { await expect(importador(page).locator('#importador-salida')).toBeHidden(); };
 
@@ -152,7 +154,11 @@ test('celular: con selección la barra ofrece «Añadir seleccionadas listas» s
     expect(m.alto, `${ancho}px: la barra no ocupa media pantalla`).toBeLessThan(alto * 0.3);
     expect(m.area, `${ancho}px: queda sitio para revisar`).toBeGreaterThan(alto < 700 ? 120 : 300);
     if (browserName === 'chromium') await capturar24(page, `12-seleccion-anadir-${ancho}x${alto}.png`);
+    // Rediseño: en pantallas estrechas, quitar la selección está en el menú «Más acciones».
+    const mas = importador(page).getByRole('button', { name: /^Más acciones/ });
+    if (await mas.isVisible()) await mas.click();
     await importador(page).getByRole('button', { name: 'Quitar selección' }).click();
+
   }
   expect(propios(problemas).filter((l) => !/stylesheet because its hash/.test(l))).toEqual([]);
 });

@@ -494,7 +494,8 @@ test('mensajes sin tallas o sin fecha: no son una lista vacía y lo revisado no 
     await ficha(page, 0).getByLabel(MENSAJE).fill(texto);
     await ficha(page, 0).locator('input[type="file"]').setInputFiles(foto);
     await expect(ficha(page, 0).getByText('Lista · se subirá al guardar')).toBeVisible({ timeout: 30000 });
-    if (await importador(page).getByRole('button', { name: 'Comparar con mi inventario' }).isVisible() && !(await novedades(page).count())) await importador(page).getByRole('button', { name: 'Comparar con mi inventario' }).click();
+    if (!(await novedades(page).count())) await importador(page).getByRole('button', { name: 'Comparar con mi inventario' }).click(); // rediseño: está en «Importar» (se pasa a esa vista)
+
     await elegirProveedor(page, 'Proveedor Mensajes');
     await ver(page, 'Todas');
   };

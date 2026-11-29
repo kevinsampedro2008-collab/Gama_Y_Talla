@@ -15,7 +15,7 @@ import path from 'node:path';
 import {
   entorno, servicio, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, ingresar, configurarPanel, revisarDisposicion,
   limpiar20, productos20, prepararFotos20, entrarAlPanel, abrirImportador, importador, ficha, fichas, color, radioPublico, recargar,
-  esperarGuardadoLocal, estadoLocal, pegarVarias, capturar, vigilar, MENSAJE, elegirCategoria, campoCategoria
+  esperarGuardadoLocal, estadoLocal, pegarVarias, capturar, vigilar, MENSAJE, elegirCategoria, campoCategoria, seguirLasVistas
 } from './ayudas20.js';
 
 test.describe.configure({ mode: 'serial' });
@@ -277,6 +277,7 @@ test('dos pestañas: no se sobrescriben; la otra se detiene y se puede continuar
   await esperarGuardadoLocal(page);
   const b = await context.newPage();
   const problemasB = vigilar(b);
+  seguirLasVistas(b); // rediseño: como `entrarAlPanel`
   await configurarPanel(b);
   await b.goto(`${process.env.SITIO || 'http://127.0.0.1:8770'}/admin/`);
   await expect(b.getByRole('heading', { name: 'Catálogo', exact: true })).toBeVisible();
@@ -599,6 +600,7 @@ test('traspaso entre pestañas sin confirmar lo no guardado: se dice y se ofrece
   await expect(estadoLocal(page)).toContainText('No se pudo guardar en este navegador');
   const b = await context.newPage();
   const problemasB = vigilar(b);
+  seguirLasVistas(b); // rediseño: como `entrarAlPanel`
   await configurarPanel(b);
   await b.goto(`${process.env.SITIO || 'http://127.0.0.1:8770'}/admin/`);
   await expect(b.locator('#tablero')).not.toHaveAttribute('aria-busy', 'true');

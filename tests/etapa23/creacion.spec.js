@@ -12,7 +12,7 @@ import path from 'node:path';
 import {
   crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, abrirImportador, importador, recargar, esperarGuardadoLocal, objetosDe, elegirCategoria, pegarVarias, prepararFotos20,
   ficha, color, estadoLocal, limpiar23, productos23, producto23, novedades, avisoNov, elegirProveedor, memoria, contarEscrituras, pie, PDFS23, MENSAJE, propios,
-  fallarBorrador, restaurarBorrador, intentos
+  fallarBorrador, restaurarBorrador, intentos, irAVista
 } from './ayudas23.js';
 
 test.setTimeout(240000);
@@ -247,7 +247,9 @@ test('fallo de la memoria DESPUÉS de crear: la zapatilla no se repite y se anot
   const e = contarEscrituras(page);
   await abrirImportador(page);
   const f = await prepararAlta(page, 'ALTA OCHO P23');
+  await irAVista(page, 'importar'); // rediseño: «Comparar con mi inventario» está en la vista «Importar»
   await importador(page).getByRole('button', { name: 'Comparar con mi inventario' }).click();
+
   await elegirProveedor(page, 'Proveedor Alta');
   await novedades(page).getByRole('button', { name: 'Recordar las fotos de las zapatillas nuevas del lote (1)' }).click();
   await page.evaluate(() => { const b = window.GamaTallaBorradores; /** @type {any} */ (window).reales = b; window.GamaTallaBorradores = { ...b, guardarMemoria: async () => { throw new b.ErrorCuota('sin espacio'); } }; });

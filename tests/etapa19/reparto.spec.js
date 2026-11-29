@@ -124,7 +124,11 @@ async function abrirPanel(page) {
   await expect(page.locator('#tablero')).not.toHaveAttribute('aria-busy', 'true');
   await page.getByRole('button', { name: 'Importar desde WhatsApp' }).click();
   await expect(importador(page)).toBeVisible();
+  // Rediseño: se abre en la vista «Importar»; estas pruebas trabajan en las fichas («Lote»).
+  await importador(page).locator('#importador-nav-lote').click();
+  await expect(importador(page)).toHaveAttribute('data-vista', 'lote');
   return problemas;
+
 }
 async function publicaciones(page, textos) {
   for (const [i, t] of textos.entries()) {

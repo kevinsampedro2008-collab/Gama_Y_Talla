@@ -194,6 +194,8 @@ test.describe('revisión del chat', () => {
     await expect(color(ficha(page, 0), 0).getByLabel(/^Color \(obligatorio\)/)).toHaveValue('AZUL P24');
     await expect(color(ficha(page, 0), 0).getByLabel('Precio del proveedor (COP)')).toHaveValue('95000');
     // El nuevo color de la publicación 1 lleva SU texto y su importe (100.000), sin copiar el de otra.
+    // Rediseño: con más de tres colores, el color se abre para ver su formulario.
+    await ficha(page, 0).getByRole('button', { name: /^Abrir el color 4,/ }).click();
     await expect(color(ficha(page, 0), 3)).toContainText('Negro con blanco');
     await expect(color(ficha(page, 0), 3).getByLabel(/^Color \(obligatorio\)/)).toHaveValue('NEGRO CON BLANCO');
     await expect(color(ficha(page, 0), 3)).toContainText('100.000, es condicionado (precio al por mayor)');
@@ -213,8 +215,11 @@ test.describe('revisión del chat', () => {
     await expect(avanceChat(page)).toHaveCount(0, { timeout: 120000 });
     await expect(fichas(page)).toHaveCount(4);
     await expect(ficha(page, 0).locator('.importador-color')).toHaveCount(10);
+    // Rediseño: con más de tres colores están plegados; su fila dice cuántas fotos tiene cada uno.
+    await expect(color(ficha(page, 0), 9)).toContainText('2 fotos');
+    await expect(color(ficha(page, 0), 8)).toContainText('1 foto');
+    await ficha(page, 0).getByRole('button', { name: /^Abrir el color 10,/ }).click();
     await expect(color(ficha(page, 0), 9).locator('.editor-foto')).toHaveCount(2);
-    await expect(color(ficha(page, 0), 8).locator('.editor-foto')).toHaveCount(1);
     expect([e.guardar, e.subir]).toEqual([0, 0]);
     expect(propios(problemas).filter((l) => !/stylesheet because its hash/.test(l))).toEqual([]);
   });

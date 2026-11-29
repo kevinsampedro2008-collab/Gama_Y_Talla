@@ -34,8 +34,11 @@ with aprobadas(firma, ejecutan, definer, volatilidad) as (
     ('public.fn_admin_guardar_producto(pg_catalog.jsonb, pg_catalog.int4, pg_catalog.uuid)',  'authenticated',      false, 'v'),
     ('public.fn_admin_estado_producto(pg_catalog.uuid, pg_catalog.text, pg_catalog.int4, pg_catalog.uuid)', 'authenticated', false, 'v'),
     -- Etapa 24 (20261126010000): plazo de publicación (invoker, como las del panel) y hora del servidor.
-    ('public.fn_admin_plazo_producto(pg_catalog.uuid, pg_catalog.int4, pg_catalog.int4, pg_catalog.uuid)', 'authenticated', false, 'v'),
+    -- 20261128010000: p_dias pasa a numeric (días con hasta dos decimales); la firma entera ya no existe.
+    ('public.fn_admin_plazo_producto(pg_catalog.uuid, pg_catalog."numeric", pg_catalog.int4, pg_catalog.uuid)', 'authenticated', false, 'v'),
     ('public.fn_hora_servidor()',                                                             'anon,authenticated', false, 's'),
+    ('public.fn_plazo_capacidades()',                                                         'authenticated',      false, 's'),
+
     -- Etapa 16.2 (20261108030000): disparadores invoker de normalización y protección de la clave pública.
     ('public.fn_productos_antes_de_escribir()',                                               '',                   false, 'v'),
     ('public.fn_variantes_antes_de_escribir()',                                               '',                   false, 'v'),

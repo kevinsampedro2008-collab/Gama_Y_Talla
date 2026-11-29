@@ -100,7 +100,9 @@ async function capturar(page, problemas, browserName, nombre) {
   const i = problemas.indexOf(AVISO_CAPTURA_WEBKIT, desde);
   if (i >= 0) problemas.splice(i, 1);
 }
-async function abrirPanel(page) {
+// Rediseño: el importador se abre en la vista «Importar»; salvo la prueba del orden (que comprueba la apertura), estas
+// pruebas trabajan en las fichas y pasan a «Lote».
+async function abrirPanel(page, { enLote = true } = {}) {
   const problemas = [];
   page.on('pageerror', (e) => problemas.push(`EXCEPCIÓN: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problemas.push(m.text()); });
@@ -111,6 +113,10 @@ async function abrirPanel(page) {
   await expect(page.locator('#tablero')).not.toHaveAttribute('aria-busy', 'true');
   await page.getByRole('button', { name: 'Importar desde WhatsApp' }).click();
   await expect(importador(page)).toBeVisible();
+  if (enLote) {
+    await importador(page).locator('#importador-nav-lote').click();
+    await expect(importador(page)).toHaveAttribute('data-vista', 'lote');
+  }
   return problemas;
 }
 async function filas(page) {
@@ -120,13 +126,20 @@ async function filas(page) {
 
 // ======================================================================== orden de la ventana
 test('orden: ajustes plegables primero, después fotos por lote y las fichas; el bloque conserva su estado y sus valores', async ({ page, browserName }) => {
-  const problemas = await abrirPanel(page);
+  const problemas = await abrirPanel(page, { enLote: false });
+
   const orden = await page.evaluate(() => [...document.querySelector('#importador-cuerpo').children].filter((n) => !n.hidden).map((n) => n.id || n.className));
   // Etapa 20: delante va «Publicaciones del proveedor» (pegar varias y perfil); el orden de la 19 sigue igual.
-  expect(orden.slice(0, 5)).toEqual(['imp-entrada', 'imp-ajustes', 'imp-reparto', 'imp-fichas', 'importador-agregar']);
+  // Rediseño: las vistas siguen en este orden en la página (Importar, Revisar —sin nada, su aviso—, Lote); entre el inicio
+  // y los ajustes, el comienzo de la vista «Lote» (su resumen).
+  expect(orden.slice(0, 7)).toEqual(['imp-entrada', 'imp-revisar-vacio', 'imp-lote-inicio', 'imp-ajustes', 'imp-reparto', 'imp-fichas', 'importador-agregar']);
+
   const ajustes = importador(page).locator('#imp-ajustes');
   await expect(ajustes).not.toHaveAttribute('open', '');
-  // El cuadro del mensaje de la primera ficha recibe el foco y se ve, también en celular.
+  // Rediseño: se abre arriba con el foco en el título; «Escribir una ficha a mano» lleva al cuadro del mensaje de la
+  // primera ficha (foco y a la vista), también en celular.
+  await expect(importador(page).locator('#importador-titulo')).toBeFocused();
+  await importador(page).getByRole('button', { name: 'Escribir una ficha a mano' }).click();
   await expect(color(ficha(page, 0), 0).getByLabel(MENSAJE)).toBeFocused();
 
   // Abierto, con valores escritos: añadir publicaciones y repintar no lo cierra ni borra lo escrito.
@@ -315,7 +328,9 @@ test('Nike 7 CAMARAS: Dama y Hombre independientes; precio elegido y conservado;
   if (browserName === 'webkit') for (let i = problemas.length - 1; i >= antesDeRecargar; i -= 1) if (/^EXCEPCIÓN: .*127\.0\.0\.1:54321\/.* due to access control checks\.$/.test(problemas[i])) problemas.splice(i, 1);
   await expect(page.locator('#tablero')).not.toHaveAttribute('aria-busy', 'true');
   await page.getByRole('button', { name: 'Importar desde WhatsApp' }).click();
+  await importador(page).locator('#importador-nav-lote').click(); // rediseño: las fichas están en la vista «Lote»
   const nueva = ficha(page, 0);
+
   await color(nueva, 0).getByLabel(MENSAJE).fill(DAMA);
   const catalogo = nueva.locator('.importador-coincidencia.es-catalogo');
   await expect(catalogo).toContainText('Este modelo ya está en el catálogo para Dama:');

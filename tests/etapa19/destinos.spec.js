@@ -84,7 +84,11 @@ async function abrirPanel(page) {
 async function abrirImportador(page) {
   await page.getByRole('button', { name: 'Importar desde WhatsApp' }).click();
   await expect(importador(page)).toBeVisible();
+  // Rediseño: se abre en la vista «Importar»; estas pruebas trabajan en las fichas («Lote»).
+  await importador(page).locator('#importador-nav-lote').click();
+  await expect(importador(page)).toHaveAttribute('data-vista', 'lote');
 }
+
 async function publicaciones(page, textos) {
   for (const [i, t] of textos.entries()) {
     if (i) await importador(page).getByRole('button', { name: 'Añadir otra publicación' }).click();

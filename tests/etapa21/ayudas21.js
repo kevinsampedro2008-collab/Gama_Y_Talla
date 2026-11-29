@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect } from '@playwright/test';
-import { servicio, borrarCatalogo, objetosDe, borrarObjetos, importador } from '../etapa20/ayudas20.js';
+import { servicio, borrarCatalogo, objetosDe, borrarObjetos, importador, irAVista } from '../etapa20/ayudas20.js';
 
 export * from '../etapa20/ayudas20.js';
 
@@ -181,6 +181,7 @@ export function prepararPdfs21(opciones = {}) {
 export const seccionPdf = (page) => importador(page).locator('#imp-pdf');
 export const tarjetaPdf = (page, n) => seccionPdf(page).locator('.importador-pdf-tarjeta').filter({ has: page.getByRole('heading', { name: new RegExp(`^Tarjeta ${n} ·`) }) });
 export async function abrirPdf(page) {
+  await irAVista(page, 'importar');
   await importador(page).getByRole('button', { name: 'Importar catálogo PDF' }).click();
   await expect(seccionPdf(page)).toBeVisible();
 }

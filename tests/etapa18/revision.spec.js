@@ -99,6 +99,10 @@ async function recargar(page, problemas, browserName) {
 async function abrirImportador(page) {
   await page.getByRole('button', { name: 'Importar desde WhatsApp' }).click();
   await expect(importador(page)).toBeVisible();
+  /* Rediseño: se abre arriba (inicio del importador) con el foco en el título; «Escribir una ficha a mano» lleva al
+     cuadro del mensaje de la primera ficha y le da el foco. */
+  await expect(importador(page).locator('#importador-titulo')).toBeFocused();
+  await importador(page).getByRole('button', { name: 'Escribir una ficha a mano' }).click();
   await expect(importador(page).getByLabel(MENSAJE).first()).toBeFocused();
 }
 const listas = (raiz, n) => expect(raiz.locator('.editor-foto.es-lista, .editor-foto.es-subida, .editor-foto.es-guardada')).toHaveCount(n, { timeout: 30000 });
@@ -119,7 +123,7 @@ test('importador: el mensaje primero, luego fotos, datos y ajustes; añadir enfo
   const f1 = ficha(page, 0);
   const area1 = color(f1, 0).getByLabel(MENSAJE);
   await expect(area1).toHaveAttribute('placeholder', /New Balance 603/);
-  expect(await dentroDelCuerpo(page, '#importador', `#${await area1.getAttribute('id')}`), 'el cuadro del mensaje se ve al abrir, también en celular').toBe(true);
+  expect(await dentroDelCuerpo(page, '#importador', `#${await area1.getAttribute('id')}`), 'el cuadro del mensaje se ve al ir a escribir a mano, también en celular').toBe(true);
   // Orden: mensaje → fotos → datos reconocidos → ajustes adicionales.
   const orden = await color(f1, 0).evaluate((li) => {
     const piezas = [li.querySelector('textarea'), li.querySelector('.importador-fotos'), [...li.querySelectorAll('h5')].find((h) => h.textContent === 'Datos reconocidos'),

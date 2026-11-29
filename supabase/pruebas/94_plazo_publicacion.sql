@@ -47,7 +47,8 @@ $$;
 create or replace function pg_temp.hasta() returns timestamptz language sql as $$
   select publicado_hasta from public.productos where id = '10000000-9494-0000-0000-00000000000a';
 $$;
-create or replace function pg_temp.dias() returns integer language sql as $$
+-- 20261128010000: la duración es numeric (hasta dos decimales).
+create or replace function pg_temp.dias() returns numeric language sql as $$
   select dias_publicacion from public.productos where id = '10000000-9494-0000-0000-00000000000a';
 $$;
 grant execute on all functions in schema pg_temp to public;
@@ -74,7 +75,7 @@ begin
     and not has_column_privilege('anon', 'public.productos', 'dias_publicacion', 'SELECT')
     and not has_column_privilege('anon', 'public.productos', 'dias_publicacion', 'UPDATE'));
   perform pg_temp.exigir('A4 anon no ejecuta las funciones del panel; sí la hora del servidor',
-    not has_function_privilege('anon', 'public.fn_admin_plazo_producto(uuid, integer, integer, uuid)', 'EXECUTE')
+    not has_function_privilege('anon', 'public.fn_admin_plazo_producto(uuid, numeric, integer, uuid)', 'EXECUTE')
     and not has_function_privilege('anon', 'public.fn_admin_estado_producto(uuid, text, integer, uuid)', 'EXECUTE')
     and has_function_privilege('anon', 'public.fn_hora_servidor()', 'EXECUTE'));
   perform pg_temp.exigir('A5 la vista conserva sus 13 columnas y añade publicadoHasta al final',
@@ -97,7 +98,9 @@ declare r jsonb; v integer;
 begin
   perform pg_temp.exigir_rechazo('B1 cero días', $q$select public.fn_admin_guardar_producto(pg_temp.datos('{"dias_publicacion": 0}'), null, 'eeeeeeee-9494-0000-0000-000000000001')$q$, 'PT422', 'de 1 a 365');
   perform pg_temp.exigir_rechazo('B2 días negativos', $q$select public.fn_admin_guardar_producto(pg_temp.datos('{"dias_publicacion": -3}'), null, 'eeeeeeee-9494-0000-0000-000000000001')$q$, 'PT422', 'de 1 a 365');
-  perform pg_temp.exigir_rechazo('B3 fracciones', $q$select public.fn_admin_guardar_producto(pg_temp.datos('{"dias_publicacion": 2.5}'), null, 'eeeeeeee-9494-0000-0000-000000000001')$q$, 'PT422', 'de 1 a 365');
+  -- 20261128010000: se admiten hasta dos decimales (supabase/pruebas/95_plazo_decimal.sql); más, se rechazan.
+  perform pg_temp.exigir_rechazo('B3 fracciones con más de dos decimales', $q$select public.fn_admin_guardar_producto(pg_temp.datos('{"dias_publicacion": 2.555}'), null, 'eeeeeeee-9494-0000-0000-000000000001')$q$, 'PT422', 'de 1 a 365');
+
   perform pg_temp.exigir_rechazo('B4 más de 365', $q$select public.fn_admin_guardar_producto(pg_temp.datos('{"dias_publicacion": 366}'), null, 'eeeeeeee-9494-0000-0000-000000000001')$q$, 'PT422', 'de 1 a 365');
   perform pg_temp.exigir_rechazo('B5 desbordamiento', $q$select public.fn_admin_guardar_producto(pg_temp.datos('{"dias_publicacion": 99999999999999999999}'), null, 'eeeeeeee-9494-0000-0000-000000000001')$q$, 'PT422', 'de 1 a 365');
   perform pg_temp.exigir_rechazo('B6 texto', $q$select public.fn_admin_guardar_producto(pg_temp.datos('{"dias_publicacion": "7"}'), null, 'eeeeeeee-9494-0000-0000-000000000001')$q$, 'PT422', 'de 1 a 365');

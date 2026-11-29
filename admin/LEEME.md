@@ -5,6 +5,66 @@ Ingreso con correo y contraseña, tablero del catálogo, **gestión de la dispon
 y (17) **público obligatorio con Unisex, historial de cambios, exportación a CSV y respaldo
 restaurable**.
 
+## Rediseño de «Agregar zapatilla» e «Importar desde WhatsApp»
+
+Mismo lenguaje que el panel (papel, superficies blancas, tinta y cobalto como acento; tipografía Archivo), solo en
+estos dos diálogos. Es una herramienta de uso diario: movimiento mínimo (respuesta al pulsar y cambios de color de
+160 ms; nada con `prefers-reduced-motion`). Cambia la presentación y la navegación; los datos, cálculos, permisos y
+reglas son los de siempre.
+
+- **Apertura:** al entrar, al volver, con «Empezar otro lote», al continuar un borrador y al volver desde la lista de
+  borradores se ve la vista **Importar** arriba, con el foco en el título: no se abre el teclado del celular ni se salta
+  a una ficha. El lote y sus decisiones se conservan. Los desplazamientos expresos siguen igual (ver en el lote, ver
+  pendientes, ir a una ficha o color, errores) y al editar se conserva el lugar.
+- **Vistas** (en la cabecera): **Importar · Revisar · Lote · Novedades**, una a la vez, con la actual marcada
+  (`aria-current="page"`) y recuentos. Cada vista recuerda su posición. Es presentación: todo el lote sigue en el
+  estado y en la página (lo que no se ve cuenta igual para validar, guardar y respaldar; lo escrito ya está guardado
+  en el lote al escribir). Los recorridos que llevan a otra zona cambian de vista: abrir el chat, el PDF o el pegado
+  → Revisar; una ficha, un color, «Escribir una ficha a mano», «Ver en el lote», crear desde el pegado o el PDF, un
+  error → Lote; «Comparar con mi inventario» y «Ver en Novedades» → Novedades; cerrar el chat, el PDF o el pegado →
+  Importar, con el foco en su botón. Añadir desde el chat no cambia de vista (lo dice la barra, con «Ver en el lote»).
+- **Importar:** fuentes (chat, PDF, pegar), escribir a mano, continuar un borrador, comparar con el inventario y el
+  perfil del proveedor. **Revisar:** chat, PDF y pegado, con asociaciones, modelos, filtros y selección (sin nada que
+  revisar, lo dice y lleva a Importar). **Lote:** resumen, ajustes, fotos por lote, fichas y guardado. **Novedades:**
+  la comparación y sus acciones de siempre.
+- **Recuentos:** «Guardar lote como oculto (N)» cuenta las fichas con contenido; la ficha vacía de trabajo no cuenta (un
+  lote vacío muestra «Guardar lote como oculto», sin número). El proceso de guardado y sus validaciones no cambian.
+- **Zona de acciones** (abajo, una sola): en Revisar, la barra del chat (estado en una línea, «Seleccionar todo», la
+  acción principal con su cantidad y, en pantallas estrechas, «Más acciones (N)»: un menú con quitar o eliminar la
+  selección, deshacer, ver pendientes y ver en el lote; en escritorio esas acciones van en línea). En Lote y Novedades
+  la barra del chat no ocupa sitio y lo principal es «Guardar». Etiquetas visibles breves en celular («Seleccionar
+  todo», «Añadir listas (N)», «Guardar lote (N)»); el nombre accesible es el completo («Seleccionar todo: N
+  publicaciones de esta vista», que siguen siendo todas las de la vista filtrada, también las no pintadas). Los avisos
+  rutinarios se ven en una línea con «Ver todo»; los que piden decidir, enteros.
+- **Colores:** con más de tres, en la ficha del lote y en el editor hay un **selector**: «Color 3 de 12 · ROJO»,
+  «Anterior» y «Siguiente», y una miniatura por color en su orden real, todas a la vista en las líneas que hagan falta
+  (los pendientes y los que tienen errores se distinguen). Justo debajo,
+ el formulario del color elegido; los demás quedan en la página, ocultos, con su orden,
+  identificadores, precios, tallas y fotos (que se siguen preparando). Un error abre la vista, la página, la ficha, el
+  color y el campo.
+- **Revisión:** cada publicación distingue a la vista **seleccionada** (para gestionar), **incluida** (para añadir) y
+  **en el lote**. Explicaciones extensas y textos originales en desplegables; en celular, vistas, días y filtros son
+  botones compactos repartidos en las líneas que hagan falta (todos a la vista, ninguno fuera de la pantalla).
+- **Editor:** «Datos generales», «Colores, fotos, precios y tallas» y «Publicación y duración»; en escritorio, un
+  resumen de la zapatilla al lado; con más de tres colores, el selector de colores.
+
+**Dónde queda cada función** (para comprobar que no falta ninguna):
+
+| Función | Antes | Ahora |
+| --- | --- | --- |
+| Importar chat (ZIP, carpeta, TXT), catálogo PDF, pegar varias | Botones arriba | Vista Importar: tarjetas (mismos identificadores) |
+| Perfil del proveedor | Bajo los botones | Vista Importar, al final |
+| Borradores, exportar respaldo | Cabecera | Cabecera y vista Importar («Continuar un borrador») |
+| Revisión del chat, PDF y pegado (periodo, vistas, proveedor, propuestas, modelos, equivalencias, excluidos) | Seguido, antes de las fichas | Vista Revisar |
+| Seleccionar todo / Añadir al lote / Añadir seleccionadas listas | Barra del pie (varias filas) | Barra del pie en Revisar, a la vista |
+| Quitar o eliminar la selección, deshacer, ver pendientes, ver en el lote | Barra del pie | Barra: en línea (escritorio) o «Más acciones» (celular) |
+| Ajustes para varias fichas, fotos por lote, paginación, índice, fichas | Seguido | Vista Lote |
+| Colores de una ficha / del editor | Todos abiertos | Hasta tres abiertos; con más, selector + el elegido |
+| Guardar lote como oculto | Pie | Pie (principal en Lote; cuenta fichas con contenido) |
+| Novedades y diferencias (comparar, decidir, aplicar, memoria) | Sección antes de las fichas | Vista Novedades (también desde «Comparar con mi inventario») |
+| Avisos | Pie, enteros | Pie, compactos con «Ver todo» (los que piden decidir, enteros) |
+| Editor: datos, colores, plazo | Datos, plazo, colores | Datos, colores, publicación y duración; resumen en escritorio |
+
 ## Importar desde WhatsApp (18)
 
 El botón **«Importar desde WhatsApp»**, junto a «Agregar zapatilla», prepara varias zapatillas a la
@@ -845,9 +905,31 @@ siquiera hay «submit»). Sin la migración del plazo, una ficha que pide días 
 ### Duración de la publicación (24)
 
 Cada zapatilla (completa, con sus colores) puede publicarse **«Sin vencimiento»** u **«Ocultar después de [N] días»** (N
-entero de 1 a 365; sin ceros, negativos, fracciones ni desbordamientos). Es independiente de la vigencia de las tallas.
-Módulo común: `plazo.js` (validación, hora del servidor, estado y campo). La regla la aplica el servidor (migración
-`20261126010000_plazo_publicacion`, ver `supabase/ESQUEMA.md`): funciona con el panel cerrado y el computador apagado.
+de 1 a 365 **con hasta dos decimales**; sin ceros, negativos, exceso de decimales ni desbordamientos). Es independiente de
+la vigencia de las tallas. Módulo común: `plazo.js` (validación, hora del servidor, estado y campo). La regla la aplica el
+servidor (migraciones `20261126010000_plazo_publicacion` y `20261128010000_plazo_decimal`, ver `supabase/ESQUEMA.md`):
+funciona con el panel cerrado y el computador apagado.
+
+- **Días con decimales:** se admiten coma o punto como separador («2,5» y «2.5» son lo mismo) y hasta dos decimales. Un día
+  son siempre 24 horas transcurridas: 2,5 días = 60 horas exactas; 2,25 = 54 horas; 1,01 = 24 horas, 14 minutos y 24
+  segundos. El campo lo dice al escribir («Equivale a 60 horas.»). Nada se trunca ni se redondea: «2,555», «0,5» o
+  «365,01» se rechazan con un mensaje claro y no se envía nada. Lo escrito se conserva tal cual en el formulario, los
+  borradores y los respaldos; lo que se envía es un número inequívoco (2.5, 2.25), y lo leído se presenta con coma
+  («2,5 días»). Se compara por valor: «2,5» y «2.5» no cuentan como un cambio.
+- **Una operación por acción (editor):** guardar, guardar y publicar, publicar, ocultar, retirar, restaurar, iniciar un
+  nuevo plazo y comprobar un resultado toman una **reserva** al pulsarse, antes de cualquier espera (la comprobación de
+  días decimales, la sesión, la escritura), y desactivan los controles hasta terminar. Un doble clic, o un clic junto con
+  el envío del formulario (Intro), no envían una segunda escritura. La acción que delega en otra (guardar y después
+  publicar; comprobar una respuesta perdida y después publicar) le pasa su reserva: entre ambas no cabe otra operación.
+  Solo la libera quien la tomó, en todas las salidas (validación, días no admitidos, lectura fallida, error, fin). Cada
+  operación recuerda su formulario: una respuesta tardía (por ejemplo, tras cerrarse el formulario al perder la sesión y
+  abrirse otro) no cambia ese otro formulario ni libera su reserva. El reintento de una respuesta perdida usa la misma
+  operación.
+- **Servidor que solo admite enteros:** la columna sola no lo demuestra. El panel consulta (solo lectura)
+  `fn_plazo_capacidades`; sin ella (un servidor con `20261126010000` pero sin `20261128010000`), el campo lo dice («Este
+  servidor todavía solo admite días enteros…»), admite enteros y **no envía una fracción** (ni la convierte en entero):
+  el editor, el nuevo plazo y el importador la marcan con la explicación. Si no se puede comprobar (sin red), tampoco se
+  envía y se pide reintentar.
 
 - **Dónde se elige:** en la ficha del editor («Publicación en la tienda»), en cada ficha nueva del importador y en
   «Ajustes para varias fichas» («Sin cambiar», «Sin vencimiento» o días; solo las fichas elegidas, y las cambiadas a mano
@@ -911,6 +993,29 @@ adicionales:
   mismo tratamiento que el resto del tablero.
 - **Celular:** hasta 479 px, «Editar» y «Publicar» comparten fila y «Seleccionar tallas» ocupa la
   siguiente, a todo el ancho (áreas táctiles de al menos 44 px); sin desbordes.
+
+### «Cómo mostrar los colores» en «Ajustes para varias fichas» (24)
+
+En el importador, «Ajustes para varias fichas» incluye **«Cómo mostrar los colores»**: «Sin cambiar» (elegido al
+principio), «Círculo de color» o «Foto de la zapatilla», con la explicación «Cada color usará su propia foto principal».
+Es el mismo dato que «Cómo mostrar este color» de cada color (abajo) y se guarda igual, en `forma_muestra`.
+
+- **A quién:** a todos los colores de las fichas editables marcadas en «Fichas que recibirán los ajustes» (independiente de
+  «Incluir en el guardado»), también los que no están abiertos en el selector de colores y los de fichas de otras páginas.
+- **«Sin cambiar»** conserva la presentación de cada color (una mezcla de foto y círculo sigue igual). Elegir expresamente
+  «Círculo» o «Foto» sustituye la presentación de esos colores. Se trata aparte del normalizador de cada color (que
+  convierte cualquier valor distinto de «foto» en «círculo»): «Sin cambiar» nunca se convierte en «círculo».
+- **Solo la presentación:** no borra ni cambia fotos, el tono del círculo (se conserva por si se vuelve al círculo) ni
+  ningún otro dato. Puede aplicarse sola (los demás ajustes en «Sin cambiar» o vacíos); cuenta para «Elige al menos un
+  ajuste». Repetirla no duplica ni acumula nada.
+- **Sin foto:** un color sin foto principal puede quedar en «Foto»: muestra el círculo hasta que se le añada una (como
+  hasta ahora); el resumen dice cuántos siguen sin foto. Al añadir una foto o cambiar la principal, la miniatura la sigue.
+- **Resumen:** el modo aplicado y cuántos colores de cuántas fichas («presentación de los colores «Foto de la zapatilla»
+  en 5 colores de 2 fichas»).
+- **Borradores y respaldos:** se conservan la elección del lote y la presentación de cada color. Los borradores y
+  respaldos anteriores (sin esta elección) abren en «Sin cambiar».
+- **Servidor sin `20261117010000_forma_muestra_color`:** el control queda bloqueado con la explicación; si se intenta
+  aplicar, se marca y no cambia ninguna ficha.
 
 ## Cómo mostrar cada color (18)
 
@@ -1581,6 +1686,24 @@ GT_CHAT_REAL=<ruta> SITIO=http://127.0.0.1:8770 npx playwright test tests/etapa2
   plazo con respuesta perdida y conflicto), tablero (vigente, sin vencimiento, vencida, volver a publicar, ocultar y repintar
   al vencer), tienda contra el Supabase local (pestaña abierta, caché antigua, carrito), visitante sin permiso, panel sin la
   migración e importador (ficha, ajustes, borrador y guardado oculto). Las reglas SQL: `supabase/pruebas/94_plazo_publicacion.sql`.
+- **`plazo-decimal.spec.js`**: coma y punto (2,5 = 2.5), 60 y 54 horas exactas desde la hora del servidor, límites 1 y 365,
+  entradas no válidas y exceso de decimales (nada se envía), guardar oculta, publicar, editar sin renovar, nuevo plazo con la
+  respuesta perdida (sin repetir ni extender), guardado con la respuesta perdida confirmado por lectura sin falsos avisos de
+  migración, servidor que solo admite enteros (lo dice y no envía fracciones; editor e importador), importador (ficha,
+  ajustes sin tocar lo escrito a mano, repetir, borrador y guardado oculto), productos existentes sin cambios y ocultación
+  al vencer. Reglas SQL: `supabase/pruebas/95_plazo_decimal.sql`.
+- **`editor-concurrencia.spec.js`**: una sola solicitud y una sola operación por acción, con peticiones retenidas y
+  liberadas a mano: clic + clic y clic + envío en la misma tarea y doble clic (días enteros), guardado con días decimales y
+  la comprobación de capacidad retenida (controles desactivados), nuevo plazo con la comprobación retenida, capacidad
+  rechazada o lectura fallida (cero escrituras, controles recuperados, corregir y reintentar), guardar y publicar, publicar
+  sin cambios, respuesta perdida con reintento activado dos veces (la operación original, una vez) y respuesta tardía tras
+  cerrar el formulario (sesión perdida) y abrir otro (no lo modifica ni libera su reserva).
+- **`forma-lote.spec.js`**:
+ «Cómo mostrar los colores» en los ajustes: solo las fichas elegidas y todos sus colores (no
+  abiertos y de otra página), tono y fotos conservados, `forma_muestra` guardado; «Sin cambiar» conserva la mezcla, solo la
+  presentación, «Elige al menos un ajuste», repetir sin acumular, colores sin foto (círculo y aviso) y la miniatura que
+  sigue a la foto principal, borrador, respaldo y respaldo anterior (abre en «Sin cambiar»).
+
 - **`seleccion-anadir.spec.js`**: ~200 publicaciones: «Seleccionar todo» y «Añadir seleccionadas listas», con listas, pendientes
   (propuesta, «por revisar», dependencia fuera de la selección), ya incorporadas, marca ajena en otro día, doble clic,
   posición conservada, continuar tras resolver y la barra en celular (390 y 360 px).
@@ -1591,6 +1714,19 @@ GT_CHAT_REAL=<ruta> SITIO=http://127.0.0.1:8770 npx playwright test tests/etapa2
   parcial, condición resuelta en bloque y corrección a mano conservada; equivalencias por proveedor (recordar, otro
   proveedor, corregir, quitar); borrador, respaldo y reimportación sin repetir; inventario reconocido sin alta repetida;
   lote de 40 por páginas (edición conservada, error en otra página, la ventana responde mientras se añaden las fotos).
+- **`rediseno.spec.js`**: apertura arriba (primera vez, al volver, «Empezar otro lote», continuar y volver desde Borradores),
+  lote vacío sin recuento, barra de celular («Seleccionar todo», «Añadir listas (N)» sin recortes y «Más acciones»), vistas y acciones contextuales
+  (añadir en la revisión, guardar en el lote; ~55 % de la altura para el trabajo en 360×640), seleccionar sin saltos,
+  lo escrito conservado al cambiar de sección o de color y errores en un color plegado (lote y editor de doce colores).
+- **`capturas-rediseno.spec.js`**: capturas de ambos flujos en 320×568, 360×640, 390×844, 768×1024, 1366×768 y zoom 200 %
+  (con `ETIQUETA=antes|despues`), y la proporción del área de trabajo. No comprueba: mide y fotografía.
+- **Pruebas anteriores al rediseño y las vistas:** lo que está en una vista oculta no se encuentra por rol ni por
+  etiqueta. `seguirLasVistas(page)` (en `etapa20/ayudas20.js`; lo activa `entrarAlPanel`) hace que cada acción, lectura
+  o comprobación sobre un elemento del importador pase antes a la vista que lo contiene, como haría quien usa el panel;
+  las comprobaciones de ausencia y de foco no cambian de vista. No cambia qué se comprueba. Las pruebas del rediseño lo
+  desactivan (`entrarAlPanel(page, admin, { seguirVistas: false })`) porque comprueban a qué vista lleva cada recorrido.
+  Se apoya en `_expect` (interno de Playwright 1.64): si una versión nueva lo cambia, las pruebas fallan a la vista.
+
 - **`equivalencias-lectura-fallida.spec.js`**: lectura de las equivalencias fallida al exportar (sin descarga ni aviso de
   éxito) y al importar (sin escrituras ni sustitución), con la caché vacía y con una anterior, fallo entre la revisión y
   «Importar», cambio desde la revisión, recuperación con el conflicto real (se conserva por defecto; se sustituye solo

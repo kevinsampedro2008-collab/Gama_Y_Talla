@@ -93,7 +93,10 @@ async function capturarPanel(page, problemas, browserName, opciones) {
 async function abrirImportador(page) {
   await page.getByRole('button', { name: 'Importar desde WhatsApp' }).click();
   await expect(importador(page)).toBeVisible();
-  // Lote nuevo: el cuadro del mensaje es lo primero y recibe el foco.
+  /* Rediseño: se abre arriba (inicio del importador) con el foco en el título; «Escribir una ficha a mano» lleva al
+     cuadro del mensaje de la primera ficha y le da el foco. */
+  await expect(importador(page).locator('#importador-titulo')).toBeFocused();
+  await importador(page).getByRole('button', { name: 'Escribir una ficha a mano' }).click();
   await expect(importador(page).getByLabel(MENSAJE).first()).toBeFocused();
 }
 const MENSAJE = 'Pega aquí el mensaje de WhatsApp';

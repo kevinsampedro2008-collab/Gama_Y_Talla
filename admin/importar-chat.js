@@ -1107,7 +1107,8 @@
       if (sel?.pendientes.length) barra.append(boton(`Ver pendientes (${sel.pendientes.length})`, "chat-ver-pendiente", "boton boton-texto boton-mini"));
       else if (!sel && k.bloqueados.length) barra.append(boton("Ver la primera por decidir", "chat-ver-bloqueada", "boton boton-texto boton-mini"));
       if (!elegidas) {
-        const todo = boton(`Seleccionar todo: ${plural(filas.length, "publicación", "publicaciones")} de esta vista`, "chat-sel-todo", "boton boton-secundario boton-mini");
+        // En celular se ve «Seleccionar todo»; su nombre accesible dice cuántas (también las no pintadas).
+        const todo = largoCorto(boton(`Seleccionar todo: ${plural(filas.length, "publicación", "publicaciones")} de esta vista`, "chat-sel-todo", "boton boton-secundario boton-mini"), "Seleccionar todo", `: ${plural(filas.length, "publicación", "publicaciones")} de esta vista`, "");
         if (!filas.length) todo.setAttribute("aria-disabled", "true");
         barra.append(todo);
       } else barra.append(boton("Quitar selección", "chat-sel-limpiar", "boton boton-texto boton-mini"), largoCorto(boton(`Eliminar seleccionadas (${elegidas})`, "chat-sel-eliminar", "boton boton-secundario boton-mini"), "Eliminar ", "seleccionadas ", `(${elegidas})`));
@@ -1121,13 +1122,37 @@
         // Sin listas sigue respondiendo: explica los motivos (no es solo un botón apagado con un cero).
         if (!sel.listas.length || T.leyendo || T.anadiendo) b.setAttribute("aria-disabled", "true");
         barra.append(b);
-        return barra;
+        return agruparBarra(barra, b);
       }
       const b = boton(`Añadir al lote (${k.listos.length})`, "chat-anadir", "boton boton-principal boton-compacto");
       b.id = "imp-chat-anadir";
       b.setAttribute("aria-describedby", "imp-chat-barra-estado imp-chat-elegidas");
       if (!k.listos.length || T.leyendo || T.anadiendo) b.setAttribute("aria-disabled", "true");
       barra.append(b);
+      return agruparBarra(barra, b);
+    }
+    /* Rediseño: una sola zona de acciones. El estado arriba (una línea), las acciones secundarias juntas en una fila que se
+       desplaza de lado si no caben (nunca varias filas de botones) y la principal aparte, siempre a la vista. */
+    /* Rediseño · una sola zona de acciones. El estado arriba (una línea); a la vista, «Seleccionar todo» (sin selección) y la
+       acción principal con su cantidad. Las demás (quitar o eliminar la selección, deshacer, ver pendientes, ver en el lote)
+       en «Más acciones»: en escritorio, en línea; en pantallas estrechas, un menú que se abre con ese botón. */
+    function agruparBarra(barra, principal) {
+      const mas = nodo("div", `importador-chat-barra-mas${T.menuBarra ? " es-abierto" : ""}`);
+      mas.id = "imp-chat-barra-mas";
+      mas.setAttribute("role", "group");
+      mas.setAttribute("aria-label", "Más acciones de la revisión");
+      const todo = barra.querySelector('[data-imp="chat-sel-todo"]');
+      for (const n of [...barra.children]) if (n !== principal && n !== todo && n.matches("button")) mas.append(n);
+      principal.classList.add("importador-chat-barra-principal");
+      if (todo) todo.classList.add("importador-chat-barra-todo");
+      if (mas.childElementCount) {
+        const menu = boton(`Más acciones (${mas.childElementCount})`, "chat-barra-menu", "boton boton-secundario boton-mini importador-chat-barra-menu");
+        menu.setAttribute("aria-expanded", String(Boolean(T.menuBarra)));
+        menu.setAttribute("aria-controls", mas.id);
+        barra.insertBefore(menu, principal);
+        barra.insertBefore(mas, menu);
+      }
+      if (todo) barra.insertBefore(todo, principal);
       return barra;
     }
     function pintarElegir() {
@@ -1385,7 +1410,11 @@
       const publicaciones = varios.reduce((n, cl) => n + cl.miembros.length, 0);
       const s = nodo("summary", "", `Agrupación por modelo: ${varios.length ? `${plural(publicaciones, "publicación", "publicaciones")} → ${plural(varios.length, "ficha", "fichas")} con varios colores` : "ningún modelo repetido"}${M.propuestas.length ? ` · ${plural(M.propuestas.length, "propuesta por confirmar", "propuestas por confirmar")}` : ""}`);
       if (M.propuestas.length) s.append(" ", nodo("span", "importador-revisar", "Revisar"));
-      d.append(s, nodo("p", "campo-ayuda", "Las publicaciones del mismo modelo se añaden como colores de una sola ficha. Cada una conserva su mensaje, sus fotos, sus tallas y su precio del proveedor (nunca se copia el de otra). Se agrupan solas las que tienen el mismo modelo, marca y público, y las que confirmaste como equivalentes para este proveedor; lo parecido solo se propone. El precio y las tallas no deciden el modelo."));
+      // Rediseño: la explicación extensa, en un desplegable identificable (no ocupa la pantalla al revisar).
+      const como = nodo("details", "importador-original importador-chat-como");
+      como.id = "imp-chat-modelos-como";
+      como.append(nodo("summary", "", "Cómo se agrupan"), nodo("p", "campo-ayuda", "Las publicaciones del mismo modelo se añaden como colores de una sola ficha. Cada una conserva su mensaje, sus fotos, sus tallas y su precio del proveedor (nunca se copia el de otra). Se agrupan solas las que tienen el mismo modelo, marca y público, y las que confirmaste como equivalentes para este proveedor; lo parecido solo se propone. El precio y las tallas no deciden el modelo."));
+      d.append(s, como);
       if (equiv.error) d.append(nodo("p", "editor-nota", equiv.error));
       // Decisiones que juntarían públicos distintos (p. ej. de un borrador anterior): no se aplican y se revisan aquí.
       if (M.contradicciones.length) {
@@ -1647,7 +1676,8 @@
     function pintarGrupo(r) {
       const { g } = r;
       const id = `imp-chat-${g.id}`;
-      const li = nodo("li", `importador-chat-grupo${g.incluir ? " es-marcado" : ""}${r.bloqueos.length && !r.hecho ? " es-dudosa" : ""}`);
+      // Rediseño: estados distinguibles a simple vista: seleccionada (para gestionar), incluida (para añadir) y en el lote.
+      const li = nodo("li", `importador-chat-grupo${g.incluir ? " es-marcado" : ""}${r.bloqueos.length && !r.hecho ? " es-dudosa" : ""}${T.grupos.has(g.id) ? " es-seleccionada" : ""}${r.hecho ? " es-en-lote" : ""}`);
       li.id = id;
       const m = mensajePrincipal(g);
       const L = m ? leerTexto(m.texto) : null;
@@ -1929,7 +1959,9 @@
       const caja = document.getElementById("importador-cuerpo");
       if (!caja) return;
       const sel = document.getElementById("imp-chat-seleccion");
-      caja.style.scrollPaddingTop = sel ? `${Math.ceil(sel.getBoundingClientRect().height) + 12}px` : "";
+      // Solo si de verdad queda fijo arriba (en pantallas estrechas no lo es: reservar su altura haría saltar la vista).
+      const fijo = sel && getComputedStyle(sel).position === "sticky";
+      caja.style.scrollPaddingTop = fijo ? `${Math.ceil(sel.getBoundingClientRect().height) + 12}px` : "";
       caja.style.overflowAnchor = document.getElementById("imp-chat") ? "none" : "";
 
     }
@@ -2396,6 +2428,7 @@
       repintar();
     }
     function enfocar(g) {
+      ctx.irAVista("revisar", { foco: false });
       const st = c();
       const r = analisis(g);
       if (!enVista(r, st.vista)) st.vista = "todas";
@@ -2504,6 +2537,7 @@
     }
     function abrir() {
       estado();
+      ctx.irAVista("revisar", { foco: false }); // rediseño: la revisión se ve en la vista «Revisar»
       ctx.pintar();
       document.getElementById("imp-chat")?.scrollIntoView({ block: "start" });
       document.getElementById("imp-chat-titulo")?.focus({ preventScroll: true });
@@ -2511,9 +2545,11 @@
     function cerrar() {
       soltar();
       lote().chat = null;
+      ctx.irAVista("importar", { foco: false }); // rediseño: el foco vuelve a su botón, en la vista «Importar»
       ctx.pintar();
       ajustarMargenes();
       $("#imp-chat-abrir")?.focus();
+
       mensaje("Importación del chat cerrada. Lo añadido sigue en el lote.");
       ctx.guardarBorrador();
     }
@@ -2529,15 +2565,25 @@
         return true;
       }
       if (accion === "chat-condicion-usar") { usarCondicion(lote()?.fichas.find((f) => f.clave === b.dataset.ficha)); return true; }
+      // «Más acciones» de la barra (pantallas estrechas): abre o cierra el menú; elegir una acción lo cierra.
+      if (accion === "chat-barra-menu") {
+        T.menuBarra = !T.menuBarra;
+        pintarBarraPie();
+        if (T.menuBarra) document.querySelector("#imp-chat-barra-mas button")?.focus({ preventScroll: true });
+        else document.querySelector('[data-imp="chat-barra-menu"]')?.focus({ preventScroll: true });
+        return true;
+      }
+      T.menuBarra = false;
       if (!c()) return true;
       asegurarT();
       nuevoPase();
       const st = c();
       T.ancla = b.closest(".importador-chat-grupo")?.id || "";
+      // Mientras se añade, un clic de más (p. ej. el segundo de un doble clic) no borra el resultado ni hace otra cosa.
+      if (T.anadiendo && !["chat-cancelar", "chat-vista", "chat-mas", "chat-ver-lote"].includes(accion)) { mensaje("Espera a que terminen de añadirse las fotos, o detén el proceso.", "aviso"); return true; }
       if (accion !== "chat-ver-lote") { T.aviso = ""; if (accion !== "chat-mas" && accion !== "chat-vista") T.resultado = null; }
       const inactivo = b.getAttribute("aria-disabled") === "true";
       const g = grupo(b.dataset.grupo);
-      if (T.anadiendo && !["chat-cancelar", "chat-vista", "chat-mas", "chat-ver-lote"].includes(accion)) { mensaje("Espera a que terminen de añadirse las fotos, o detén el proceso.", "aviso"); return true; }
       switch (accion) {
         case "chat-elegir": case "chat-carpeta":
           if (inactivo) mensaje("Espera a que termine el proceso en curso.", "aviso"); else document.getElementById(accion === "chat-elegir" ? "imp-chat-archivos" : "imp-chat-carpeta")?.click();
@@ -2647,6 +2693,8 @@
       if (!propios.length) return false;
       nuevoPase();
       if (!c() || n.type === "file" || d.chatSelDestino) return true;
+      // Rediseño: una casilla u opción de una publicación la deja como ancla (al repintar, esa publicación no se mueve).
+      T.ancla = n.closest(".importador-chat-grupo")?.id || T.ancla;
       asegurarT();
       const st = c();
       T.ancla = n.closest?.(".importador-chat-grupo")?.id || "";

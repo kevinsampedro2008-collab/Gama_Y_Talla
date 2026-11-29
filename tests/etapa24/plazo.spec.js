@@ -71,8 +71,9 @@ test('editor: días validados, guardar oculta no consume plazo, publicar con la 
   await abrirEditor(page, 'PLAZO EDITOR P24');
   await expect(seccionPlazo(page).getByRole('radio', { name: 'Sin vencimiento' })).toBeChecked();
   await expect(seccionPlazo(page)).toContainText('el plazo no empieza hasta que la publiques');
-  // Cero, negativos, fracciones, desbordamientos y texto: no se envía nada.
-  for (const [malo, texto] of [['0', 'entre 1 y 365'], ['-3', 'número entero'], ['2.5', 'número entero'], ['366', 'entre 1 y 365'], ['9999', 'número entero'], ['siete', 'número entero']]) {
+  // Cero, negativos, más de dos decimales, desbordamientos y texto: no se envía nada. (Desde 20261128010000 se admiten
+  // hasta dos decimales: «2,5» y «2.5» son válidos; ver plazo-decimal.spec.js.)
+  for (const [malo, texto] of [['0', 'entre 1 y 365'], ['-3', 'número de días'], ['2.555', 'como mucho dos decimales'], ['366', 'entre 1 y 365'], ['9999', 'número de días'], ['siete', 'número de días']]) {
     await elegirDias(seccionPlazo(page), malo);
     await editor(page).locator('#editor-guardar').click();
     await expect(editor(page)).toContainText(texto);

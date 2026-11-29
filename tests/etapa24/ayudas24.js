@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { expect, chromium } from '@playwright/test';
-import { servicio, borrarCatalogo, objetosDe, borrarObjetos, importador, abrirLoteNuevo } from '../etapa23/ayudas23.js';
+import { servicio, borrarCatalogo, objetosDe, borrarObjetos, importador, abrirLoteNuevo, irAVista } from '../etapa23/ayudas23.js';
 
 export * from '../etapa23/ayudas23.js';
 
@@ -169,8 +169,10 @@ export const pieChat = (page) => importador(page).locator('#importador-resultado
 export async function abrirChat(page) {
   if (!(await seccion(page).count())) {
     if (!(await importador(page).isVisible())) await abrirLoteNuevo(page);
+    await irAVista(page, 'importar');
     await importador(page).locator('#imp-chat-abrir').click();
   }
+  await irAVista(page, 'revisar');
   await expect(seccion(page)).toBeVisible();
 }
 export async function cargarChat(page, rutas, { esperar = true } = {}) {

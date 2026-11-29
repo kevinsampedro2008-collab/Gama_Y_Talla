@@ -1272,6 +1272,7 @@
     }
     function abrirSeccion() {
       estado().abierto = true;
+      ctx.irAVista?.("novedades", { foco: false }); // rediseño: la vista «Novedades»
       ctx.pintar();
       $("#imp-novedades")?.scrollIntoView({ block: "start" });
       $("#imp-novedades-titulo")?.focus({ preventScroll: true });

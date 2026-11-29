@@ -7,7 +7,7 @@
 import { test, expect } from '@playwright/test';
 import {
   crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, recargar,
-  seccion, publicacion, verVista, vista, casilla, anadir, cargarChat, avanceChat, contarEscrituras, propios, abrirImportador, esperarGuardadoLocal, capturar24
+  seccion, publicacion, verVista, vista, casilla, anadir, cargarChat, avanceChat, contarEscrituras, propios, abrirImportador, esperarGuardadoLocal, capturar24, irAVista
 } from './ayudas24.js';
 
 test.setTimeout(300000);
@@ -49,7 +49,9 @@ async function situar(page, n, y = 120) {
   await page.waitForTimeout(250);
 }
 async function mostrarHasta(page, n) {
-  while (!(await publicacion(page, n).count())) await seccion(page).getByRole('button', { name: /^Mostrar \d+ más/ }).click();
+  await irAVista(page, 'revisar'); // rediseño: la revisión está en «Revisar» (y `count` no cambia de vista)
+  while
+ (!(await publicacion(page, n).count())) await seccion(page).getByRole('button', { name: /^Mostrar \d+ más/ }).click();
 }
 async function cargarGrande(page) {
   const x = grande();

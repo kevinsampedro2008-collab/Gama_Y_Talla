@@ -282,10 +282,12 @@
             <p class="editor-codigo">Lote de publicaciones</p>
             <h2 class="editor-titulo" id="importador-titulo" tabindex="-1">Importar desde WhatsApp</h2>
             <p class="editor-nota importador-descripcion" id="importador-descripcion">Pega las publicaciones y añade sus fotos. Se guardan como borrador solo en este navegador (se pierde si borras sus datos) y llegan al catálogo con «Guardar lote como oculto».</p>
-            <!-- Etapa 20: estado del borrador local («Guardando…», «Guardado en este navegador», errores). -->
-            <div class="importador-local" id="importador-local"></div>
           </div>
           <button class="boton boton-secundario boton-compacto editor-cerrar" type="button" data-imp="cerrar" aria-label="Cerrar el importador">Cerrar</button>
+          <!-- Etapa 20: estado del borrador local («Guardando…», «Guardado en este navegador», errores). Rediseño: en su propia fila. -->
+          <div class="importador-local" id="importador-local"></div>
+          <!-- Rediseño: secciones del importador (Importar · Revisar · Lote · Novedades); fuera del área que se desplaza. -->
+          <nav class="importador-nav" id="importador-nav" aria-label="Secciones del importador" hidden></nav>
         </header>
         <div class="editor-cuerpo" id="importador-cuerpo"></div>
         <footer class="editor-pie">
@@ -293,6 +295,8 @@
           <div class="importador-chat-barra-hueco" id="importador-chat-barra-hueco" hidden></div>
           <div class="editor-mensajes">
             <div class="editor-resultado" id="importador-resultado" role="status" aria-live="polite"></div>
+            <!-- Rediseño: un aviso largo se ve compacto; este botón lo despliega. -->
+            <button class="boton boton-texto boton-mini importador-resultado-mas" type="button" data-imp="aviso-ver" id="importador-resultado-mas" aria-controls="importador-resultado" aria-expanded="false" hidden>Ver todo</button>
           </div>
           <div class="editor-confirmar-salida" id="importador-salida" role="alertdialog" aria-labelledby="importador-salida-texto" hidden>
             <p id="importador-salida-texto"></p>

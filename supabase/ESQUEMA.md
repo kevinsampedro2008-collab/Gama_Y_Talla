@@ -498,7 +498,42 @@ aceptadas y `DELETE` del administrador en `tallas`.
   `50_postgrest_local.mjs` actualizados).
 - **Solo aplicada y probada en local.** Su aplicación en el proyecto real queda pendiente de autorización.
 
+### Duración con días decimales (migración `20261128010000`, etapa 24)
+
+- `productos.dias_publicacion` pasa de `integer` a `numeric` **sin escala fija**, con dos restricciones: de 1 a 365 y como
+  mucho dos decimales (`= trunc(valor, 2)`). Sin escala fija porque `numeric(5,2)` redondearía en silencio una escritura
+  directa de 2.555; así se rechaza. La conversión de los enteros es exacta: **cada producto conserva su duración, su fecha
+  límite, su versión y su estado**; no se recalcula ningún vencimiento, no se publica ni se oculta nada y el `ALTER TYPE` no
+  escribe historial (comprobado en local con productos ficticios antes y después de aplicarla).
+- `fn_plazo_capacidades()`: comprobación de **solo lectura** (`stable`, `SECURITY INVOKER`, solo `authenticated`) de lo que
+  admite el servidor (`{"dias_decimales": 2, "dias_minimo": 1, "dias_maximo": 365}`). El panel la usa para distinguir un
+  servidor con plazos enteros (`20261126010000`) de uno con fracciones: la existencia de la columna no lo demuestra.
+- `fn_admin_guardar_producto` (misma firma): valida el **texto** del número (`^[0-9]{1,3}([.][0-9]{1,2})?$`) antes de
+  convertirlo; exceso de decimales, rango o tipo → PT422 sin redondear. Responde `plazo_decimal: true`.
+- `fn_admin_estado_producto` (misma firma): el vencimiento se calcula en **segundos** (`días × 86 400`), nunca en días de
+  calendario: 2.5 → 60 h, 2.25 → 54 h, también con una zona horaria de sesión con horario de verano.
+- `fn_admin_plazo_producto`: `p_dias` pasa de `integer` a `numeric`. Se **elimina** la firma anterior antes de crear la nueva
+  (una sola sobrecarga: PostgREST no tiene que elegir). Valida rango y decimales antes de nada (un rechazo no cambia nada).
+  Un panel anterior que envía un entero sigue funcionando.
+- Permisos, RLS, `catalogo_publico`, auditoría y validaciones de publicación sin cambios. Inventarios actualizados: 40 y 60
+  (21 funciones propias), `auditar_funciones.sql` (firma `numeric` y la nueva función) y 94 (la fracción válida ya no se
+  rechaza; sí el exceso de decimales). Pruebas: `supabase/pruebas/95_plazo_decimal.sql`.
+- **Compatibilidad:** la tienda no cambia (solo lee `publicado_hasta`). Un panel anterior lee números y envía enteros; si
+  abre una zapatilla con 2.5 días la presenta como «sin vencimiento» en su campo, pero no la cambia mientras no toque la
+  duración. El panel nuevo contra un servidor sin esta migración admite solo enteros y lo explica.
+- **Solo aplicada y probada en local.** Su aplicación en el proyecto real queda pendiente de autorización.
+
+**Orden de activación remota (pendiente de autorización).** En este documento constan como «solo aplicadas y probadas en
+local» `20261108030000`, `20261108040000`, `20261109010000`, `20261117010000`, `20261126010000` y `20261128010000`. Antes de
+activar nada, comprobar en el proyecto real cuáles ya están registradas; las que falten se aplican **en el orden de su
+nombre** (cada una exige las anteriores; `20261128010000` exige `20261126010000`). Después: la auditoría
+`auditar_funciones.sql` (cero filas) y el Security Advisor (`20261128010000` ya pide a PostgREST recargar el esquema).
+
+Conviene publicar el panel nuevo **después** de aplicarlas: con ellas, el panel anterior sigue funcionando; sin ellas, el
+panel nuevo lo detecta y limita las opciones (sin duración, o solo días enteros).
+
 ## Etapa 16 · Catálogo desde el panel y fotos en Storage
+
 
 Dos migraciones nuevas, posteriores a las 10 aplicadas (que no se modifican):
 

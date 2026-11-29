@@ -8,7 +8,9 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { expect } from '@playwright/test';
-import { servicio, borrarCatalogo, objetosDe, borrarObjetos, importador, abrirImportador, abrirPdf, subirPdfs, seccionPdf, crearPdf, porPaginas } from '../etapa21/ayudas21.js';
+import { servicio, borrarCatalogo, objetosDe, borrarObjetos, importador, abrirImportador, abrirPdf, subirPdfs, seccionPdf, crearPdf, porPaginas, irAVista } from
+ '../etapa21/ayudas21.js';
+
 
 export * from '../etapa21/ayudas21.js';
 
@@ -90,21 +92,29 @@ export const pie = (page) => importador(page).locator('#importador-resultado');
 export const avisoNov = (page) => novedades(page).locator('#imp-nov-aviso');
 export const operacion = (page, texto) => novedades(page).locator('.importador-nov-operacion').filter({ hasText: texto });
 // Abre el importador en un lote vacío (si hay borradores guardados, pide uno nuevo).
+// Rediseño: un lote nuevo se abre en la vista «Importar» (su inicio).
 export async function abrirLoteNuevo(page) {
-  await abrirImportador(page);
+  await page.getByRole('button', { name: 'Importar desde WhatsApp' }).click();
+  await expect(importador(page)).toBeVisible();
   const nuevo = importador(page).locator('#imp-borrador-nuevo');
-  await expect(importador(page).locator('#imp-borradores, #imp-entrada').first()).toBeVisible();
+  await expect(importador(page).locator('#imp-borradores, #importador-nav:not([hidden])').first()).toBeVisible();
   if (await nuevo.count()) await nuevo.click();
+  await irAVista(page, 'importar');
   await expect(importador(page).locator('#imp-entrada')).toBeVisible();
 }
+// Rediseño: la comparación se ve en la vista «Novedades».
 export async function importarEntrega(page, rutas) {
   if (!(await seccionPdf(page).count())) await abrirPdf(page);
+  await irAVista(page, 'revisar');
   await subirPdfs(page, rutas);
+  await irAVista(page, 'novedades');
   await expect(resumenNov(page)).toBeVisible();
 }
 export async function elegirProveedor(page, nombre) {
+  await irAVista(page, 'novedades'); // rediseño: el proveedor de la entrega está en «Novedades» (y `count` no cambia de vista)
   const caja = novedades(page).locator('#imp-nov-proveedor');
-  if (!(await caja.evaluate((n) => /** @type {HTMLDetailsElement} */ (n).open))) await caja.locator('summary').click();
+  if (!(await caja.evaluate
+((n) => /** @type {HTMLDetailsElement} */ (n).open))) await caja.locator('summary').click();
   const radio = caja.getByRole('radio', { name: nombre, exact: true });
   if (await radio.count()) await radio.click();
   else { await caja.getByLabel('Otro proveedor').fill(nombre); await caja.getByRole('button', { name: 'Crear proveedor' }).click(); }

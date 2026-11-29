@@ -65,7 +65,8 @@
     // Etapa 24: la agrupación por modelo del chat depende del proveedor (sus equivalencias).
     repintarChat: () => { if (lote?.chat) chat().repintar(); },
     // Etapa 24: equivalencias importadas con la memoria: la revisión del chat las vuelve a leer.
-    recargarEquivalencias: () => chat().recargarEquivalencias()
+    recargarEquivalencias: () => chat().recargarEquivalencias(),
+    irAVista: (v, o) => irAVista(v, o)
   }));
   // Etapa 24: «Importar chat exportado» (importar-chat.js). Se crea una vez y usa las utilidades de este archivo.
   let exportacionChat = null;
@@ -75,7 +76,8 @@
     perfilLote, marcasConocidas, textoPublico, numero, editable, fichaNueva, colorNuevo, fichaVacia, aplicarTexto, proponerDesde, aplicarRegla, colorDe, listaNumeros: (l) => listaNumeros(l), procesarFotos,
     abrirPdf, leerPdfs, tamano, formatoFecha: (f) => formatoFecha(f), pintar, pintarPie, repintarFicha, programar, programarGuardado, guardarBorrador,
     // Etapa 24: precio del proveedor elegido en bloque (condición común) y fichas fuera de la página visible del lote.
-    ventaAutomatica, guardandoLote: () => guardando, mostrarFicha: (clave) => mostrarFicha(clave), soltarRepintados: () => cancelarProgramadas("fotos-")
+    ventaAutomatica, guardandoLote: () => guardando, mostrarFicha: (clave) => mostrarFicha(clave), soltarRepintados: () => cancelarProgramadas("fotos-"),
+    irAVista: (v, o) => irAVista(v, o)
   }));
   let claves = 0;
   const nuevaClave = (prefijo) => `${prefijo}${++claves}`;
@@ -92,7 +94,8 @@
   // Etapa 24: ¿el servidor guarda la duración de la publicación? (migración 20261126010000)
   let plazoServidor = null;
   const P = () => window.GamaTallaPlazo;
-  const eleccionPlazo = (v, conservar = false) => (v && ["sin", "dias", ...(conservar ? ["conservar"] : [])].includes(v.modo) && typeof v.dias === "string" && v.dias.length <= 6
+  // Lo escrito se conserva tal cual (también si aún no es válido: «2,555» se marca, no se pierde ni se redondea).
+  const eleccionPlazo = (v, conservar = false) => (v && ["sin", "dias", ...(conservar ? ["conservar"] : [])].includes(v.modo) && typeof v.dias === "string" && v.dias.length <= 12
     ? { modo: v.modo, dias: v.dias } : { modo: conservar ? "conservar" : "sin", dias: "" });
   const temporizadores = new Map();
 
@@ -119,7 +122,7 @@
        instantánea en «instantaneas») y el pegado de varias publicaciones en curso. */
     const base = { id: uuid(), ambito: ambitoActual, creado: new Date().toISOString(), instantaneas: {}, perfilLote: CLAVE_GENERAL, pegado: null };
     if (perfilElegido) base.perfilLote = guardarInstantanea(base, perfilElegido);
-    return { ...base, fichas: [fichaNueva(base.perfilLote)], margen: "", categoria: "", segmento: CONSERVAR, publico: CONSERVAR, plazo: { modo: "conservar", dias: "" },
+    return { ...base, fichas: [fichaNueva(base.perfilLote)], margen: "", categoria: "", segmento: CONSERVAR, publico: CONSERVAR, plazo: { modo: "conservar", dias: "" }, forma: CONSERVAR,
       ajustesAbiertos: false, erroresAjustes: {}, resumenAjustes: null, destinos: null, avisoDestinos: "" };
   }
   function fichaNueva(perfil = lote?.perfilLote || CLAVE_GENERAL) {
@@ -435,12 +438,45 @@
     }
     // Etapa 19: primero lo que afecta a varias fichas (ajustes plegables y fotos por lote), después las fichas.
     // Etapa 20: delante, el proveedor y el pegado de varias publicaciones.
-    cuerpo.replaceChildren(pintarEntrada(), ...(lote.pegado ? [pintarPegado()] : []), ...(lote.chat ? [chat().pintar()] : []), ...(lote.pdf ? [pintarPdf()] : []), ...(novedades().abierto() ? [novedades().pintar()] : []), pintarAjustes(), pintarReparto(), pintarListaFichas(), pintarAgregar(), pintarListas());
+    /* Rediseño: el orden sigue el trabajo. Importar (entrada y pegado), Revisar (chat y PDF), Lote (ajustes, fotos por
+       lote y fichas) y, al final, Novedades (comparar lo preparado con el inventario). */
+    cuerpo.replaceChildren(pintarEntrada(), ...(!lote.pegado && !lote.chat && !lote.pdf ? [pintarRevisarVacio()] : []), ...(lote.pegado ? [pintarPegado()] : []), ...(lote.chat ? [chat().pintar()] : []), ...(lote.pdf ? [pintarPdf()] : []), pintarInicioLote(), pintarAjustes(), pintarReparto(), pintarListaFichas(), pintarAgregar(), ...(novedades().abierto() ? [novedades().pintar()] : []), pintarListas());
     chat().pintarBarraPie(); // etapa 24: la barra de la revisión del chat vive en el pie (o se oculta)
     pintarPie();
+    pintarNav();
     programarGuardado();
   }
 
+  // «Revisar» sin nada que revisar: lo dice y lleva a las fuentes.
+  function pintarRevisarVacio() {
+    const s = nodo("section", "editor-seccion importador-revisar-vacio");
+    s.id = "imp-revisar-vacio";
+    const h = nodo("h3", "editor-seccion-titulo", "Revisar");
+    h.id = "imp-revisar-vacio-titulo";
+    h.tabIndex = -1;
+    s.setAttribute("aria-labelledby", h.id);
+    s.append(h, nodo("p", "campo-ayuda", "Todavía no hay nada que revisar. Importa un chat exportado o un catálogo PDF, o pega varias publicaciones: aquí revisas qué foto va con cada mensaje antes de añadirlas al lote."), boton("Ir a Importar", "ir-seccion", "boton boton-secundario boton-compacto", { seccion: "importar" }));
+    return s;
+  }
+  /* Comienzo de la sección «Lote»: qué hay preparado y en qué estado (en este navegador, nada en el inventario hasta
+     guardar). Con el lote vacío lo dice: la ficha vacía de debajo es para escribir una publicación a mano. */
+  function pintarInicioLote() {
+    const s = nodo("div", "importador-lote-inicio");
+    s.id = "imp-lote-inicio";
+    const h = nodo("h3", "importador-lote-titulo", "Lote");
+    h.id = "imp-lote-titulo";
+    h.tabIndex = -1;
+    const conTrabajo = lote.fichas.filter((f) => conContenido(f));
+    const guardadas = lote.fichas.filter((f) => f.estado === "guardada").length;
+    const colores = conTrabajo.reduce((n, f) => n + f.colores.length, 0);
+    const resumen = conTrabajo.length
+      ? `${conTrabajo.length === 1 ? "1 ficha" : `${conTrabajo.length} fichas`} con ${colores === 1 ? "1 color" : `${colores} colores`}${guardadas ? ` · ${guardadas} ${guardadas === 1 ? "guardada" : "guardadas"} en el inventario` : ""}. Es un borrador en este navegador: llega al inventario (oculto) al pulsar «Guardar lote como oculto».`
+      : "Todavía no hay publicaciones en el lote. Importa un chat o un catálogo, pega publicaciones, o escribe una a mano en la ficha de abajo.";
+    const p = nodo("p", "importador-lote-resumen", resumen);
+    p.id = "imp-lote-resumen";
+    s.append(h, p);
+    return s;
+  }
   // Sugerencias de marca y categoría: una sola vez para todo el lote.
   function pintarListas() {
     const caja = nodo("div");
@@ -461,7 +497,7 @@
     s.open = Boolean(lote.ajustesAbiertos);
     const resumen = nodo("summary", "importador-ajustes-resumen");
     resumen.append(nodo("span", "importador-ajustes-titulo", "Ajustes para varias fichas"),
-      nodo("span", "importador-ajustes-pista", "Público, categoría, guía de tallas y precio de venta para todas las fichas marcadas, de una vez."));
+      nodo("span", "importador-ajustes-pista", "Público, categoría, guía de tallas, precio de venta, cómo mostrar los colores y duración, para todas las fichas marcadas, de una vez."));
     const nota = nodo("p", "editor-nota", "Elige las fichas que recibirán los ajustes y solo lo que quieras cambiar. Lo que quede «Sin cambiar» o vacío no se toca. Esta elección es independiente de «Incluir en el guardado»: se guarda después, con «Guardar lote como oculto».");
     const seleccion = pintarDestinos();
 
@@ -501,9 +537,41 @@
     const plazo = P().campo({ nodo, id: "imp-lote-plazo", clave: "lote", eleccion: eleccionPlazo(lote.plazo, true), conservar: true, error: lote.erroresAjustes?.plazo || "",
       ayuda: "Solo para las zapatillas nuevas de este lote (nunca cambia productos existentes). «Sin cambiar»: cada ficha conserva la suya; las elegidas a mano se conservan. El plazo empieza al publicarlas.",
       bloqueado: plazoServidor === false ? "Este servidor todavía no admite la duración de la publicación (falta la migración 20261126010000)." : "" });
-    s.append(resumen, nota, seleccion, publico, categoria, guia, margen, plazo, acciones);
+    s.append(resumen, nota, seleccion, publico, categoria, guia, margen, pintarFormaLote(), plazo, acciones);
     return s;
   }
+  /* «Cómo mostrar los colores» para todos los colores de las fichas elegidas: «Sin cambiar» (cada color conserva la
+     suya), «Círculo de color» o «Foto de la zapatilla» (la foto principal de cada color). Es el mismo dato que «Cómo
+     mostrar este color» de cada color (forma_muestra al guardar); sin la migración 20261117010000 queda bloqueado. */
+  function pintarFormaLote() {
+    const bloqueado = formaMuestra === false;
+    const grupo = radios({ nombre: "imp-lote-forma", id: "imp-lote-forma", leyenda: "Cómo mostrar los colores", valor: formaDeLote(lote),
+      opciones: [[CONSERVAR, "Sin cambiar"], ...comun().FORMAS], datos: { lote: "forma" }, bloqueado });
+    grupo.classList.add("importador-forma-lote");
+    const ayuda = nodo("p", "campo-ayuda", "Cada color usará su propia foto principal. «Sin cambiar»: cada color conserva la presentación que tiene. Un color sin foto muestra el círculo hasta que se le añada una.");
+    ayuda.id = "imp-lote-forma-ayuda";
+    grupo.append(ayuda);
+    const descritos = [ayuda.id];
+    if (bloqueado) {
+      const nota = nodo("p", "editor-nota", "Este servidor todavía no guarda cómo se muestra cada color (falta la migración 20261117010000_forma_muestra_color): este ajuste no está disponible.");
+      nota.id = "imp-lote-forma-bloqueado";
+      grupo.append(nota);
+      descritos.push(nota.id);
+    }
+    const error = lote.erroresAjustes?.forma;
+    if (error) {
+      const p = nodo("p", "campo-error", error);
+      p.id = "imp-lote-forma-error";
+      grupo.append(p);
+      descritos.unshift(p.id);
+      grupo.setAttribute("aria-invalid", "true");
+    }
+    grupo.setAttribute("aria-describedby", descritos.join(" "));
+    return grupo;
+  }
+  // La presentación elegida en los ajustes del lote. «Sin cambiar» se trata aparte de formaValida (que convertiría
+  // cualquier valor distinto de «foto» en «circulo»): solo «circulo» y «foto» elegidos expresamente cambian algo.
+  const formaDeLote = (l) => (l && ["circulo", "foto"].includes(l.forma) ? l.forma : CONSERVAR);
 
   // ------------------------------------------------------------------ destinos de los ajustes (etapa 19)
   // Fichas que recibirán «Aplicar ajustes»: las editables elegidas (todas mientras no se elija a mano).
@@ -602,6 +670,7 @@
   }
   // Lleva a la vista una ficha (cambiando de página si hace falta) y devuelve su elemento.
   function mostrarFicha(clave) {
+    irAVista("lote", { foco: false }); // una ficha se ve en la vista «Lote»
     if (asegurarPagina(clave)) repintarLista();
     return document.getElementById(`imp-${clave}`);
   }
@@ -739,7 +808,10 @@
     // Cada color es una publicación: su mensaje, sus fotos, sus datos y sus ajustes, en ese orden.
     const colores = nodo("ol", "editor-variantes importador-colores");
     colores.setAttribute("aria-label", `Publicaciones de la ficha ${numero(f)}`);
-    f.colores.forEach((c, i) => colores.append(pintarColor(f, c, i)));
+    // Rediseño: con más de COLORES_ABIERTOS colores, solo el elegido muestra su formulario; los demás, en una fila compacta.
+    f.colores.forEach((c, i) => colores.append(enAcordeon(f) && c.clave !== claveAbierta(f) ? pintarColorPlegado(f, c, i) : pintarColor(f, c, i)));
+    // Rediseño: con muchos colores, el selector compacto va justo antes del formulario del color elegido.
+    if (enAcordeon(f)) articulo.append(pintarSelectorColores(f));
 
     // Etapa 24: varios colores con un único precio del proveedor con la misma condición («por mayor»): se resuelve de una vez.
     articulo.append(colores, ...[chat().pintarCondicionFicha(f)].filter(Boolean), pintarAgrupar(f));
@@ -876,6 +948,98 @@
     return caja;
   }
 
+  /* Rediseño · colores de una ficha. Con muchos colores (más de COLORES_ABIERTOS), uno abierto a la vez: los demás se ven
+     como una fila con su miniatura, nombre, precio, tallas y lo que falta revisar, y se abren con un toque. Lo escrito ya
+     está en el lote (se guarda al escribir): abrir otro color no pierde nada, y los colores plegados cuentan igual para
+     validar y guardar. Un error en un color plegado lo abre (enfocarError). */
+  const COLORES_ABIERTOS = 3;
+  const colorAbierto = new Map(); // ficha → clave del color abierto (solo en esta pestaña)
+  const enAcordeon = (f) => f.colores.length > COLORES_ABIERTOS;
+  function claveAbierta(f) {
+    const k = colorAbierto.get(f.clave);
+    return f.colores.some((c) => c.clave === k) ? k : f.colores[0].clave;
+  }
+  // Abre (sin repintar) el color indicado en su ficha. true si cambió el color abierto.
+  function elegirColorAbierto(f, clave) {
+    if (!enAcordeon(f) || claveAbierta(f) === clave || !f.colores.some((c) => c.clave === clave)) return false;
+    colorAbierto.set(f.clave, clave);
+    return true;
+  }
+  function abrirColor(clave, { foco = true } = {}) {
+    const ref = colorDe(clave);
+    if (!ref) return;
+    irAVista("lote", { foco: false });
+    if (elegirColorAbierto(ref.ficha, clave)) repintarFicha(ref.ficha);
+    if (!foco) return;
+    const h = document.getElementById(`imp-${clave}-titulo`);
+    h?.scrollIntoView({ block: "start" });
+    h?.focus({ preventScroll: true });
+  }
+  // Un color de una ficha con muchos: «es-error» si un error de la ficha es de un campo suyo; «es-revisar» si tiene datos por revisar.
+  const errorDeColor = (f, c) => f.errores.some((e) => e.campo && e.campo.startsWith(`imp-${c.clave}-`));
+  const pendienteDeColor = (c) => c.revisar.size + (c.chat?.faltan?.length ? 1 : 0);
+  /* Selector de colores (con más de COLORES_ABIERTOS): «Color 3 de 12 · ROJO», anterior y siguiente, y una miniatura por
+     color en su orden real (los pendientes y los que tienen errores se distinguen). Elegir uno abre su formulario. */
+  function pintarSelectorColores(f) {
+    const abierta = claveAbierta(f);
+    const n = f.colores.length;
+    const i = Math.max(0, f.colores.findIndex((c) => c.clave === abierta));
+    const actual = f.colores[i];
+    const caja = nodo("div", "importador-colores-selector");
+    caja.id = `imp-${f.clave}-colores-selector`;
+    caja.setAttribute("role", "group");
+    caja.setAttribute("aria-label", `Colores de la ficha ${numero(f)}`);
+    const estado = nodo("p", "importador-colores-estado", `Color ${i + 1} de ${n} · ${actual.color.trim() || "sin nombre"}`);
+    const ant = boton("Anterior", "color-abrir", "boton boton-secundario boton-mini", { color: f.colores[(i - 1 + n) % n].clave });
+    ant.setAttribute("aria-label", `Color anterior (${((i - 1 + n) % n) + 1} de ${n})`);
+    const sig = boton("Siguiente", "color-abrir", "boton boton-secundario boton-mini", { color: f.colores[(i + 1) % n].clave });
+    sig.setAttribute("aria-label", `Color siguiente (${((i + 1) % n) + 1} de ${n})`);
+    const chips = nodo("div", "importador-colores-chips");
+    f.colores.forEach((c, j) => {
+      const nombre = c.color.trim();
+      const conError = errorDeColor(f, c);
+      const pendientes = pendienteDeColor(c);
+      const chip = boton("", "color-abrir", `importador-color-chip${conError ? " es-error" : pendientes ? " es-revisar" : ""}`, { color: c.clave });
+      const foto = fotoPrincipal(c);
+      if (foto) { const img = nodo("img"); img.src = foto; img.alt = ""; img.loading = "lazy"; chip.append(img); }
+      chip.append(nodo("span", "importador-color-chip-numero", String(j + 1)));
+      chip.setAttribute("aria-label", `Abrir el color ${j + 1}, ${nombre || "sin nombre"}${conError ? ", con errores" : pendientes ? ", con datos por revisar" : ""}`);
+      chip.title = `${j + 1} · ${nombre || "sin nombre"}`;
+      if (c.clave === abierta) chip.setAttribute("aria-current", "true");
+      chips.append(chip);
+    });
+    const fila = nodo("div", "importador-colores-fila");
+    fila.append(ant, chips, sig);
+    caja.append(estado, fila);
+    return caja;
+  }
+  /* Un color que no es el elegido: queda en la página (oculto) con su orden, su identificador y su resumen, para que las
+     búsquedas, los recuentos y los repintados lo encuentren; se elige desde el selector. */
+  function pintarColorPlegado(f, c, i) {
+    const li = nodo("li", "editor-variante importador-color es-plegado");
+    li.id = `imp-${c.clave}`;
+    li.dataset.color = c.clave;
+    li.hidden = true;
+    const nombre = c.color.trim();
+    const b = nodo("div", "importador-color-fila");
+    const foto = fotoPrincipal(c);
+    const mini = nodo("span", "importador-color-mini");
+    if (foto) { const img = nodo("img"); img.src = foto; img.alt = ""; img.loading = "lazy"; mini.append(img); }
+    else mini.append(nodo("span", "importador-color-sinfoto", String(i + 1)));
+    const h = nodo("h4", "importador-color-nombre", `Color ${i + 1}${nombre ? ` · ${nombre}` : " · sin nombre"}`);
+    h.id = `imp-${c.clave}-titulo`;
+    h.tabIndex = -1;
+    const tallas = String(c.tallasTexto || "").split(";").map((t) => t.trim()).filter(Boolean).length;
+    const precio = comun().entero(c.venta) > 0 ? `Venta ${formatoPesos(comun().entero(c.venta))}` : comun().entero(c.proveedor) > 0 ? `Proveedor ${formatoPesos(comun().entero(c.proveedor))}` : "Sin precio";
+    const datos = nodo("span", "importador-color-datos", `${precio} · ${tallas === 1 ? "1 talla" : `${tallas} tallas`} · ${c.fotos.length === 1 ? "1 foto" : `${c.fotos.length} fotos`}`);
+    const texto = nodo("span", "importador-color-texto");
+    texto.append(h, datos);
+    b.append(mini, texto);
+    if (pendienteDeColor(c)) b.append(nodo("span", "importador-chip es-revisar", "Revisar"));
+    li.setAttribute("aria-labelledby", h.id);
+    li.append(b);
+    return li;
+  }
   function pintarColor(f, c, i) {
     const li = nodo("li", "editor-variante importador-color");
     li.id = `imp-${c.clave}`;
@@ -1187,8 +1351,15 @@
     const sinLote = !lote || vistaBorradores || persistencia.estado === "desconectado";
     guardar.hidden = sinLote;
     if (sinLote) return;
-    const marcadas = lote.fichas.filter(porCrear).length;
-    guardar.textContent = marcadas ? `Guardar lote como oculto (${marcadas})` : "Guardar lote como oculto";
+    // Lo que se ve es lo que hay preparado: la ficha vacía de trabajo no cuenta como una zapatilla por guardar.
+    const marcadas = lote.fichas.filter((f) => porCrear(f) && conContenido(f)).length;
+    // El mismo texto de siempre; en pantallas estrechas se ve la forma corta («Guardar (N)»).
+    // Un solo elemento dentro del botón: el espacio entre elementos flexibles del botón no separa las palabras.
+    const textoGuardar = nodo("span");
+    // En pantallas estrechas se ve «Guardar lote (N)»; el nombre accesible es el completo.
+    textoGuardar.append("Guardar lote", nodo("span", "importador-pie-largo", " como oculto"), marcadas ? ` (${marcadas})` : "");
+    guardar.replaceChildren(textoGuardar);
+    guardar.setAttribute("aria-label", guardar.textContent);
     document.querySelectorAll("#importador button, #importador input, #importador textarea").forEach((n) => {
       if (n.closest("#importador-salida")) return;
       const bloquear = (guardando && !n.matches('[data-imp="cerrar"]')) || n.dataset.bloqueado === "1";
@@ -1246,8 +1417,18 @@
     const caja = $("#importador-resultado");
     caja.className = `editor-resultado es-${tipo}`;
     caja.replaceChildren();
+    /* Rediseño: un aviso largo se ve compacto (una o dos líneas) y se despliega con «Ver todo». Los errores y las
+       advertencias que piden una decisión (con acciones) se ven enteros. */
+    const mas = $("#importador-resultado-mas");
+    if (mas) mas.hidden = true;
     if (!textoMensaje) return;
     caja.append(nodo("p", "", textoMensaje));
+    if (mas && textoMensaje.length > 80 && !acciones.length && tipo !== "error") {
+      caja.classList.add("es-plegado");
+      mas.hidden = false;
+      mas.textContent = "Ver todo";
+      mas.setAttribute("aria-expanded", "false");
+    }
     if (acciones.length) {
       const fila = nodo("div", "editor-botones");
       for (const a of acciones) fila.append(boton(a.texto, a.accion, a.principal ? "boton boton-principal boton-compacto" : "boton boton-secundario boton-compacto"));
@@ -2072,8 +2253,9 @@
     exigir(f.modelo.trim() && f.modelo.trim().length <= C.LIM.nombre, `imp-${f.clave}-modelo`, "Escribe el modelo.");
     exigir(f.categoria.trim() && f.categoria.trim().length <= C.LIM.categoria, `imp-${f.clave}-categoria`, "Escribe la categoría.");
     exigir(C.PUBLICOS.some(([v]) => v === f.publico), `imp-${f.clave}-publico-0`, "Elige el público: Hombre, Dama o Unisex.");
-    // Etapa 24: duración entera de 1 a 365 días; sin la migración no se promete un vencimiento.
-    const plazo = P().valorDe(f.plazo);
+    // Etapa 24: duración de 1 a 365 días con hasta dos decimales (solo enteros si el servidor no admite decimales);
+    // sin la migración no se promete un vencimiento.
+    const plazo = P().valorDe(f.plazo, { soloEnteros: P().decimales() === false });
     f.errorPlazo = plazo.error || "";
     if (plazo.error) exigir(false, `imp-${f.clave}-plazo-numero`, plazo.error);
     else if (plazo.valor && plazoServidor === false) exigir(false, `imp-${f.clave}-plazo-numero`, "Este servidor todavía no admite la duración de la publicación (falta la migración 20261126010000): elige «Sin vencimiento» o aplica la migración.");
@@ -2162,13 +2344,26 @@
     const resumen = { guardadas: 0, fallidas: 0, sinConfirmar: 0, sinRespaldo: 0, sinIntentar: 0, alDia: true };
     try {
       if (formaMuestra === null) formaMuestra = await comun().capacidadForma();
-      if (plazoServidor === null) plazoServidor = await comun().capacidadPlazo();
+      if (plazoServidor === null || (plazoServidor === true && P().decimales() === null)) plazoServidor = await comun().capacidadPlazo();
       // Sin la migración del plazo, una ficha que pide días no se guarda sin ellos: se dice y no se envía nada.
       const sinPlazo = plazoServidor === false ? validas.filter((f) => P().valorDe(f.plazo).valor) : [];
       if (sinPlazo.length) {
         for (const f of sinPlazo) { f.errores = validarFicha(f); repintarFicha(f); }
         mensaje(`Este servidor todavía no admite la duración de la publicación (falta la migración 20261126010000): ${sinPlazo.length === 1 ? "la ficha" : "las fichas"} ${listaNumeros(sinPlazo)} ${sinPlazo.length === 1 ? "pide" : "piden"} días. No se guardó nada.`, "aviso");
         enfocarError(sinPlazo[0]);
+        return;
+      }
+      // Días con decimales: solo si el servidor confirma que los admite (20261128010000). Nunca se envía una fracción
+      // como si fuera un entero: si no los admite o no se pudo comprobar, se dice y no se envía nada.
+      const conFraccion = plazoServidor === true && P().decimales() !== true
+        ? validas.filter((f) => { const v = P().valorDe(f.plazo).valor; return typeof v === "number" && !Number.isInteger(v); }) : [];
+      if (conFraccion.length) {
+        for (const f of conFraccion) { f.errores = validarFicha(f); repintarFicha(f); }
+        const fichasTexto = `${conFraccion.length === 1 ? "la ficha" : "las fichas"} ${listaNumeros(conFraccion)} ${conFraccion.length === 1 ? "pide" : "piden"} días con decimales`;
+        mensaje(P().decimales() === false
+          ? `Este servidor todavía solo admite días enteros (falta la migración ${P().MIGRACION_DECIMALES}): ${fichasTexto}. No se guardó nada.`
+          : `No pudimos comprobar si el servidor admite días con decimales y ${fichasTexto}. Revisa tu conexión e inténtalo de nuevo: no se guardó nada.`, "aviso");
+        enfocarError(conFraccion[0]);
         return;
       }
       // Sin almacenamiento local no se escribe: quizá ya se puede guardar (se vuelve a intentar abrirlo).
@@ -2237,8 +2432,11 @@
 
   function enfocarError(f) {
     if (!f) return;
-    mostrarFicha(f.clave); // etapa 24: en un lote paginado, su página pasa a ser la visible
     const campoId = f.errores.find((e) => e.campo)?.campo;
+    // Rediseño: el color del campo con error se abre (si estaba plegado) antes de llevarlo a la vista.
+    const delColor = campoId ? f.colores.find((c) => campoId.startsWith(`imp-${c.clave}-`)) : null;
+    if (delColor && elegirColorAbierto(f, delColor.clave)) repintarFicha(f);
+    mostrarFicha(f.clave); // etapa 24: en un lote paginado, su página pasa a ser la visible
     const destino = (campoId && document.getElementById(campoId)) || document.getElementById(`imp-${f.clave}-errores`) || document.getElementById(`imp-${f.clave}-titulo`);
     destino?.focus?.();
     destino?.scrollIntoView?.({ block: "center" });
@@ -2393,6 +2591,7 @@
     asegurarPagina(destino.clave);
     pintar();
     const ultimo = destino.colores[destino.colores.length - f.colores.length];
+    if (elegirColorAbierto(destino, ultimo.clave)) repintarFicha(destino);
     document.getElementById(`imp-${ultimo.clave}-titulo`)?.scrollIntoView({ block: "center" });
     document.getElementById(`imp-${ultimo.clave}-color`)?.focus({ preventScroll: true });
     mensaje(`Agrupado: la ficha ${numero(destino)} tiene ahora ${destino.colores.length} colores.`, "ok");
@@ -2458,6 +2657,7 @@
   }
 
   function agregarFicha() {
+    irAVista("lote", { foco: false });
     const f = fichaNueva();
     lote.fichas.push(f);
     // Etapa 24: en un lote paginado se va a la página de la ficha nueva.
@@ -2492,16 +2692,20 @@
     if (categoria.length > C.LIM.categoria) errores.categoria = `La categoría admite hasta ${C.LIM.categoria} caracteres.`;
     const publico = C.PUBLICOS.some(([v]) => v === lote.publico) ? lote.publico : null;
     const segmento = lote.segmento !== CONSERVAR && C.SEGMENTOS.some(([v]) => v === lote.segmento) ? lote.segmento : null;
-    // Etapa 24: «Sin cambiar» (no se toca), «Sin vencimiento» o un número de días.
+    // Etapa 24: «Sin cambiar» (no se toca), «Sin vencimiento» o un número de días (con hasta dos decimales).
     lote.plazo = eleccionPlazo(lote.plazo, true);
-    const plazo = P().valorDe(lote.plazo);
+    const plazo = P().valorDe(lote.plazo, { soloEnteros: P().decimales() === false });
     if (plazo.error) errores.plazo = plazo.error;
     else if (plazo.valor !== undefined && plazoServidor === false) errores.plazo = "Este servidor todavía no admite la duración de la publicación (falta la migración 20261126010000).";
+    // «Cómo mostrar los colores»: null = «Sin cambiar» (no pasa por formaValida, que lo convertiría en «circulo»).
+    const forma = formaDeLote(lote) === CONSERVAR ? null : lote.forma;
+    if (forma && formaMuestra === false) errores.forma = "Este servidor todavía no guarda cómo se muestra cada color (falta la migración 20261117010000_forma_muestra_color): elige «Sin cambiar».";
     lote.erroresAjustes = errores;
     if (Object.keys(errores).length) {
       lote.resumenAjustes = { texto: "Corrige el ajuste marcado: no se cambió ninguna ficha.", tipo: "aviso" };
       repintarAjustes();
-      (document.getElementById(errores.categoria ? "imp-categoria" : errores.margen ? "imp-margen" : "imp-lote-plazo-numero"))?.focus();
+      if (errores.forma && !errores.categoria && !errores.margen && !errores.plazo) document.querySelector("#imp-lote-forma input:checked")?.focus();
+      else (document.getElementById(errores.categoria ? "imp-categoria" : errores.margen ? "imp-margen" : "imp-lote-plazo-numero"))?.focus();
       mensaje(lote.resumenAjustes.texto, "aviso");
       return;
     }
@@ -2513,8 +2717,8 @@
       mensaje(texto, "aviso");
       document.querySelector(foco)?.focus();
     };
-    if (!publico && !categoria && segmento === null && margen === null && plazo.valor === undefined) {
-      avisar("Elige al menos un ajuste: público, categoría, guía de tallas, importe a sumar al precio del proveedor o duración de la publicación.", "#imp-lote-publico input:checked");
+    if (!publico && !categoria && segmento === null && margen === null && plazo.valor === undefined && !forma) {
+      avisar("Elige al menos un ajuste: público, categoría, guía de tallas, importe a sumar al precio del proveedor, cómo mostrar los colores o duración de la publicación.", "#imp-lote-publico input:checked");
       return;
     }
     if (!marcadas.length) { avisar("Marca al menos una ficha en «Fichas que recibirán los ajustes».", "#imp-destinos input:not(:disabled)"); return; }
@@ -2525,11 +2729,23 @@
     let sinProveedor = 0;
     let plazoManual = 0;
     let plazoAplicado = 0;
+    let coloresForma = 0;   // colores que reciben la presentación elegida (todos los de las fichas elegidas)
+    let sinFotoForma = 0;   // de ellos, con «Foto de la zapatilla» y aún sin foto principal
     for (const f of marcadas) {
+      // Todos los colores de la ficha (también los de otras páginas o no abiertos): se cambia su dato, no lo pintado.
+      // Solo la presentación: la foto, el tono del círculo y lo demás del color quedan como estaban.
+      if (forma) {
+        for (const c of f.colores) {
+          c.forma = forma;
+          coloresForma += 1;
+          if (forma === "foto" && !fotoPrincipal(c)) sinFotoForma += 1;
+        }
+      }
       // La duración escrita a mano en la ficha se conserva; solo las fichas elegidas reciben la del lote.
       if (plazo.valor !== undefined) {
         if (f.editados.has("plazo")) plazoManual += 1;
-        else { f.plazo = plazo.valor === null ? { modo: "sin", dias: "" } : { modo: "dias", dias: String(plazo.valor) }; f.errorPlazo = ""; plazoAplicado += 1; }
+        else { f.plazo = plazo.valor === null ? { modo: "sin", dias: "" } : { modo: "dias", dias: P().textoDias(plazo.valor) }; f.errorPlazo = ""; plazoAplicado += 1; }
+
       }
       if (publico) { f.publico = publico; f.editados.add("publico"); f.revisar.delete("publico"); aplicarRegla(f); }
       // Una categoría aplicada al lote cuenta como escrita a mano: el perfil no la sustituye.
@@ -2558,12 +2774,15 @@
     if (categoria) hechos.push(`categoría ${categoria}`);
     if (segmento !== null) hechos.push(`guía de tallas «${segmento ? C.SEGMENTOS.find(([v]) => v === segmento)[1] : "Sin indicar"}»`);
     if (margen !== null) hechos.push(`precio de venta = proveedor + ${formatoPesos(margen)} en ${aplicados} ${aplicados === 1 ? "color" : "colores"}`);
+    if (forma) hechos.push(`presentación de los colores «${comun().FORMAS.find(([v]) => v === forma)[1]}» en ${coloresForma} ${coloresForma === 1 ? "color" : "colores"} de ${marcadas.length} ${marcadas.length === 1 ? "ficha" : "fichas"}`);
     if (plazo.valor !== undefined) hechos.push(`duración de la publicación «${plazo.valor === null ? "Sin vencimiento" : P().textoDuracion(plazo.valor)}» en ${plazoAplicado} ${plazoAplicado === 1 ? "ficha" : "fichas"}`);
     const partes = [`${marcadas.length === 1 ? "1 ficha actualizada" : `${marcadas.length} fichas actualizadas`}: ${hechos.join(", ")}.`];
     if (manuales) partes.push(`${manuales === 1 ? "1 precio escrito a mano se conservó" : `${manuales} precios escritos a mano se conservaron`}.`);
     if (adoptados) partes.push(`${adoptados === 1 ? "1 precio de venta sugerido del PDF se conservó" : `${adoptados} precios de venta sugeridos del PDF se conservaron`} tal cual: no se les suma el importe.`);
     if (sinProveedor) partes.push(`${sinProveedor === 1 ? "1 color no tiene" : `${sinProveedor} colores no tienen`} precio del proveedor: su precio de venta queda por revisar.`);
     if (plazoManual) partes.push(`${plazoManual === 1 ? "1 ficha conserva la duración" : `${plazoManual} fichas conservan la duración`} elegida a mano.`);
+    if (sinFotoForma) partes.push(`${sinFotoForma === 1 ? "1 color sigue" : `${sinFotoForma} colores siguen`} sin foto principal: ${sinFotoForma === 1 ? "muestra" : "muestran"} el círculo hasta que se ${sinFotoForma === 1 ? "le añada" : "les añada"} una.`);
+
     partes.push(`Actualizadas: ${marcadas.length === 1 ? "ficha" : "fichas"} ${listaNumeros(marcadas)}. Se guardan con «Guardar lote como oculto».`);
     lote.resumenAjustes = { texto: partes.join(" "), tipo: sinProveedor ? "aviso" : "ok" };
     repintarAjustes();
@@ -2614,6 +2833,37 @@
   }
 
   // ------------------------------------------------------------------ entrada: proveedor y pegado
+  /* Rediseño: el inicio del importador. Tres formas de traer publicaciones (tarjetas con su explicación breve) y, debajo,
+     escribir una ficha a mano, continuar un borrador y comparar con el inventario. Los botones conservan su identificador
+     y su nombre (la explicación va aparte, enlazada con aria-describedby). Debajo, el perfil del proveedor. */
+  const ICONOS = {
+    chat: '<path d="M4 5h16v11H8l-4 4z"/><path d="M8 9h8M8 12h5"/>',
+    pdf: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5"/><path d="M9 13h6M9 16h6"/>',
+    pegar: '<path d="M9 4h6v3H9z"/><path d="M7 5H5v16h14V5h-2"/><path d="M8 11h8M8 14h8M8 17h5"/>',
+    mano: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13 7l4 4"/>',
+    borrador: '<path d="M4 7h16v13H4z"/><path d="M4 7l2-3h12l2 3"/><path d="M10 12h4"/>',
+    comparar: '<path d="M7 4v16M17 4v16"/><path d="M4 8l3-4 3 4M14 16l3 4 3-4"/>'
+  };
+  function icono(nombre) {
+    const i = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    i.setAttribute("viewBox", "0 0 24 24");
+    i.setAttribute("aria-hidden", "true");
+    i.setAttribute("class", "importador-icono");
+    i.innerHTML = ICONOS[nombre];
+    return i;
+  }
+  function opcionEntrada({ id, texto, accion, nombreIcono, descripcion, abierta = null, clase = "" }) {
+    const caja = nodo("div", `importador-opcion${abierta ? " es-abierta" : ""}${clase ? ` ${clase}` : ""}`);
+    const b = boton(texto, accion, "importador-opcion-boton");
+    if (id) b.id = id;
+    if (abierta !== null) b.setAttribute("aria-expanded", String(Boolean(abierta)));
+    b.prepend(icono(nombreIcono));
+    const d = nodo("p", "importador-opcion-texto", descripcion);
+    d.id = `${id || accion}-descripcion`;
+    b.setAttribute("aria-describedby", d.id);
+    caja.append(b, d);
+    return caja;
+  }
   function pintarEntrada() {
     const s = nodo("section", "editor-seccion importador-entrada");
     s.id = "imp-entrada";
@@ -2622,27 +2872,33 @@
     const h = nodo("h3", "editor-seccion-titulo", "Publicaciones del proveedor");
     h.id = "imp-entrada-titulo";
     h.tabIndex = -1;
-    const pegar = boton("Pegar varias publicaciones", "pegado-abrir", "boton boton-secundario boton-compacto");
-    pegar.id = "imp-pegado-abrir";
-    pegar.setAttribute("aria-expanded", String(Boolean(lote.pegado)));
-    // Etapa 21: catálogos PDF del proveedor.
-    const catalogo = boton("Importar catálogo PDF", "pdf-abrir", "boton boton-secundario boton-compacto");
-    catalogo.id = "imp-pdf-abrir";
-    catalogo.setAttribute("aria-expanded", String(Boolean(lote.pdf)));
-    const botones = nodo("div", "importador-entrada-botones");
-    // Etapa 23: comparar con el catálogo lo que se pegó o se leyó.
-    const comparar = boton("Comparar con mi inventario", "nov-abrir", "boton boton-secundario boton-compacto");
-    comparar.id = "imp-nov-abrir";
-    comparar.setAttribute("aria-expanded", String(novedades().abierto()));
-    // Etapa 24: exportación de WhatsApp con sus archivos.
-    const exportado = boton("Importar chat exportado", "chat-abrir", "boton boton-secundario boton-compacto");
-    exportado.id = "imp-chat-abrir";
-    exportado.setAttribute("aria-expanded", String(chat().abierto()));
-    botones.append(pegar, exportado, catalogo, comparar);
-    cabecera.append(h, botones);
-    const ayuda = nodo("p", "campo-ayuda importador-entrada-ayuda", "Pega varios mensajes de WhatsApp a la vez y revisa cómo se separan, importa el chat exportado con sus fotos o el catálogo PDF del proveedor, o pega cada publicación en su ficha, más abajo.");
-    s.append(cabecera, ayuda, pintarPerfiles());
+    cabecera.append(h, nodo("p", "campo-ayuda importador-entrada-ayuda", "Elige cómo traer las publicaciones. Todo queda en este navegador hasta que guardes el lote."));
+    const principales = nodo("div", "importador-opciones");
+    principales.append(
+      // Etapa 24: exportación de WhatsApp con sus archivos.
+      opcionEntrada({ id: "imp-chat-abrir", texto: "Importar chat exportado", accion: "chat-abrir", nombreIcono: "chat", abierta: chat().abierto(), descripcion: "El ZIP o la carpeta de WhatsApp, con sus fotos. Revisas qué foto va con cada mensaje." }),
+      // Etapa 21: catálogos PDF del proveedor.
+      opcionEntrada({ id: "imp-pdf-abrir", texto: "Importar catálogo PDF", accion: "pdf-abrir", nombreIcono: "pdf", abierta: Boolean(lote.pdf), descripcion: "Tarjetas con foto, precio y tallas. Se cruzan con lo que ya tienes." }),
+      opcionEntrada({ id: "imp-pegado-abrir", texto: "Pegar varias publicaciones", accion: "pegado-abrir", nombreIcono: "pegar", abierta: Boolean(lote.pegado), descripcion: "Copia varios mensajes del chat y revisa cómo se separan." }));
+    const otras = nodo("div", "importador-opciones-secundarias");
+    otras.append(
+      opcionEntrada({ texto: "Escribir una ficha a mano", accion: "ficha-manual", nombreIcono: "mano", clase: "es-secundaria", descripcion: "Pega o escribe una sola publicación en su ficha." }),
+      ...(almacenOk && ambitoActual ? [opcionEntrada({ texto: "Continuar un borrador", accion: "borradores-ver", nombreIcono: "borrador", clase: "es-secundaria", descripcion: "Lotes guardados en este navegador." })] : []),
+      // Etapa 23: comparar con el catálogo lo que se pegó o se leyó.
+      opcionEntrada({ id: "imp-nov-abrir", texto: "Comparar con mi inventario", accion: "nov-abrir", nombreIcono: "comparar", abierta: novedades().abierto(), clase: "es-secundaria", descripcion: "Novedades y diferencias con lo que ya está en el catálogo." }));
+    s.append(cabecera, principales, otras, pintarPerfiles());
     return s;
+  }
+  // «Escribir una ficha a mano»: la primera ficha editable sin publicación (o una nueva) y el foco en su mensaje.
+  function escribirAMano() {
+    irAVista("lote", { foco: false });
+    let f = lote.fichas.find((x) => editable(x) && x.colores.length === 1 && !x.colores[0].texto.trim() && !x.colores[0].fotos.length);
+    if (!f) { agregarFicha(); return; }
+    mostrarFicha(f.clave);
+    const area = document.getElementById(`imp-${f.colores[0].clave}-texto`);
+    document.getElementById(`imp-${f.clave}`)?.scrollIntoView({ block: "start" });
+    area?.focus({ preventScroll: true });
+    marcarSeccion();
   }
   function repintarEntrada() {
     const actual = $("#imp-entrada");
@@ -3336,6 +3592,7 @@
       lote.pegado = null;
       const nuevas = creadas.filter((f) => f !== vacia);
       if (lote.destinos && nuevas.length) lote.avisoDestinos = `${nuevas.length === 1 ? "La ficha" : "Las fichas"} ${listaNumeros(nuevas)} ${nuevas.length === 1 ? "es nueva y no está elegida" : "son nuevas y no están elegidas"} para los ajustes: márcalas si quieres ajustarlas.`;
+      irAVista("lote", { foco: false });
       asegurarPagina(creadas[0].clave);
       pintar();
       const primera = creadas[0];
@@ -4208,6 +4465,7 @@
     novedades().olvidarEntradasPdf();
     lote.pdf = null;
     cambioPdf();
+    irAVista("importar", { foco: false }); // rediseño: el foco vuelve a su botón, en la vista «Importar»
     pintar();
     $("#imp-pdf-abrir")?.focus();
     mensaje("Importación del catálogo PDF cerrada. Las fichas añadidas siguen en el lote.");
@@ -4375,7 +4633,7 @@
     || String(f.coloresPedidos ?? "").trim() || f.colores.length > 1 || f.colores.some(colorConContenido));
   // Ajustes del lote elegidos (aunque aún no haya fichas con datos): también son trabajo que recuperar.
   const ajustesDe = (l) => Boolean(String(l.margen).trim() || String(l.categoria).trim() || l.segmento !== CONSERVAR || l.publico !== CONSERVAR
-    || l.destinos !== null || l.perfilLote !== CLAVE_GENERAL || (l.plazo && l.plazo.modo !== "conservar"));
+    || l.destinos !== null || l.perfilLote !== CLAVE_GENERAL || (l.plazo && l.plazo.modo !== "conservar") || formaDeLote(l) !== CONSERVAR);
   // Los ajustes solo son trabajo pendiente mientras quede alguna ficha sin guardar a la que aplicarlos: en un
   // lote con todas sus fichas ya en Supabase, los ajustes ya se aplicaron y se guardaron.
   const ajustesPendientes = (l) => ajustesDe(l) && l.fichas.some((f) => f.estado !== "guardada");
@@ -4519,6 +4777,8 @@
     exigir(!l.instantaneas || typeof l.instantaneas === "object", "Los perfiles del borrador no son válidos.");
     // Etapa 24: duración de la publicación en los ajustes del lote (los borradores anteriores no la tienen).
     l.plazo = eleccionPlazo(l.plazo, true);
+    // Cómo mostrar los colores en los ajustes del lote: los borradores y respaldos anteriores abren en «Sin cambiar».
+    l.forma = formaDeLote(l);
     for (const f of l.fichas) {
       exigir(f && RE_CLAVE.test(f.clave) && UUID.test(f.id) && ESTADOS_FICHA.has(f.estado), "Una ficha no es válida.");
       for (const k of ["marca", "modelo", "categoria", "segmento"]) exigir(cadenaHasta(f[k] ?? "", 200), `Una ficha tiene un ${k} no válido.`);
@@ -4893,7 +5153,7 @@
     importacion = null;
     confirmarBorrar = null;
     pintar();
-    $("#importador-titulo")?.focus();
+    irAlInicio(); // rediseño: el inicio del importador, con el foco en el título
   }
   async function continuarBorrador(id) {
     if (lote?.id === id) { volverAlLote(); return; }
@@ -4916,7 +5176,7 @@
     } else {
       mensaje("Borrador recuperado de este navegador. Lo que ya está en Supabase no se vuelve a enviar.", "ok");
     }
-    $("#importador-titulo")?.focus();
+    irAlInicio(); // rediseño: el inicio del importador, con el foco en el título (sin abrir el teclado)
   }
   async function cargarBorrador(id) {
     const ambito = ambitoActual;
@@ -4946,9 +5206,8 @@
     importacion = null;
     estadoLocal(almacenOk ? "inactivo" : "sin-almacen");
     pintar();
-    const area = document.getElementById(`imp-${lote.fichas[0].colores[0].clave}-texto`);
-    area?.focus({ preventScroll: true });
-    area?.closest(".importador-mensaje")?.scrollIntoView({ block: "nearest" });
+    // Rediseño: «Nuevo lote» muestra el inicio (importar chat, PDF, pegar) con el foco en el título, sin abrir el teclado.
+    irAlInicio();
   }
   async function eliminarBorradorLocal(id) {
     if (lote?.id === id) return;
@@ -5198,8 +5457,10 @@
         return true;
       case "pegado-cancelar":
         lote.pegado = null;
+        irAVista("importar", { foco: false }); // rediseño: el foco vuelve a su botón, en la vista «Importar»
         pintar();
         $("#imp-pegado-abrir")?.focus();
+
         mensaje("Pegado cancelado: no se creó ninguna publicación.");
         return true;
       case "pegado-unir": {
@@ -5246,6 +5507,7 @@
         const p = pedidosDe(f);
         if (!p.valido || p.n <= f.colores.length) return true;
         const nuevos = prepararColores(f, p.n);
+        elegirColorAbierto(f, nuevos[0].clave);
         repintarFicha(f);
         repintarAjustes();
         const primero = document.getElementById(`imp-${nuevos[0].clave}-titulo`);
@@ -5309,7 +5571,7 @@
 
   // ------------------------------------------------------------------ eventos
   // Acciones que funcionan sin un lote abierto (lista de borradores).
-  const SIN_LOTE = new Set(["cerrar", "cerrar-pie", "seguir", "conservar", "borradores-ver", "borradores-volver", "borrador-continuar", "borrador-exportar", "borrador-eliminar",
+  const SIN_LOTE = new Set(["cerrar", "cerrar-pie", "aviso-ver", "seguir", "conservar", "borradores-ver", "borradores-volver", "borrador-continuar", "borrador-exportar", "borrador-eliminar",
     "borrador-eliminar-si", "borrador-nuevo", "confirmar-cancelar", "importacion-nuevo", "importacion-reemplazar", "importacion-cancelar"]);
   function alClic(e) {
     const b = e.target.closest("[data-imp]");
@@ -5319,6 +5581,20 @@
     // Etapa 24: cambiar de página o ir a una ficha solo muestra; también mientras se guarda.
     if (accion === "fichas-pagina") { if (b.getAttribute("aria-disabled") !== "true") irAPagina(Number(b.dataset.pagina)); return; }
     if (accion === "fichas-ir") { const n = mostrarFicha(b.dataset.ficha); const t = document.getElementById(`imp-${b.dataset.ficha}-titulo`); n?.scrollIntoView({ block: "start" }); t?.focus({ preventScroll: true }); return; }
+    // Rediseño: navegar entre secciones y desplegar un aviso largo (solo muestran: también mientras se guarda).
+    if (accion === "ir-seccion") { irASeccion(b.dataset.seccion); return; }
+    if (accion === "aviso-ver") {
+      const caja = $("#importador-resultado");
+      const abierto = caja.classList.toggle("es-plegado") === false;
+      b.textContent = abierto ? "Ver menos" : "Ver todo";
+      b.setAttribute("aria-expanded", String(abierto));
+      return;
+    }
+    if (accion === "ficha-manual") { escribirAMano(); return; }
+    // Abrir una fuente lleva a «Revisar»; comparar con el inventario, a «Novedades» (después se sigue como siempre).
+    if (["chat-abrir", "pdf-abrir", "pegado-abrir"].includes(accion)) irAVista("revisar", { foco: false });
+    if (["nov-abrir", "ver-novedad"].includes(accion)) irAVista("novedades", { foco: false });
+    if (accion === "color-abrir") { abrirColor(b.dataset.color); return; }
     if (guardando && accion !== "cerrar") return;
     if (alClicEtapa20(accion, b)) return;
     if (alClicPdf(accion, b)) return;
@@ -5715,17 +5991,10 @@
       if (!dialogo.open) { comun().bloquearFondo(); dialogo.showModal(); }
       if (!lote || vistaBorradores) { $("#imp-borradores-titulo")?.focus(); return; }
       if (persistencia.estado === "desconectado") { $("#imp-desconectado-titulo")?.focus(); return; }
-      // Lote nuevo: el cuadro del mensaje recibe el foco (pegar es lo primero). Lote conservado: el título.
-      const primero = lote.fichas[0]?.colores[0];
-      const vacio = lote.fichas.length === 1 && primero && !primero.texto.trim() && !primero.fotos.length && !lote.pegado;
-      if (vacio) {
-        // Etapa 19: los bloques para varias fichas van arriba; el cuadro del mensaje (lo primero que se hace)
-        // se trae entero a la vista, también en celular.
-        const area = document.getElementById(`imp-${primero.clave}-texto`);
-        area?.focus({ preventScroll: true });
-        area?.closest(".importador-mensaje")?.scrollIntoView({ block: "nearest" });
-      }
-      else $("#importador-titulo").focus();
+      /* Rediseño: al abrir (la primera vez o al volver) se ve el INICIO del importador (importar chat, PDF, pegar),
+         con el foco en el título: sin abrir el teclado del celular ni saltar a la primera ficha. El lote o borrador se
+         conserva tal cual. El área que se desplaza es #importador-cuerpo. */
+      irAlInicio();
     } finally {
       abriendo = false;
     }
@@ -5733,10 +6002,103 @@
       formaMuestra = await comun().capacidadForma();
       if (formaMuestra === false && lote) pintar();
     }
-    if (plazoServidor === null) {
+    if (plazoServidor === null || (plazoServidor === true && P().decimales() === null)) {
       plazoServidor = await comun().capacidadPlazo();
-      if (plazoServidor === false && lote) pintar();
+      // Sin la duración, o solo con días enteros, los campos lo dicen antes de escribir nada.
+      if ((plazoServidor === false || P().decimales() === false) && lote) pintar();
     }
+  }
+
+  // El inicio del importador a la vista y el foco en su título (sin desplazar nada más ni abrir el teclado).
+  function irAlInicio() {
+    if (lote) { estadoVista.vista = "importar"; estadoVista.lote = lote; }
+    marcarSeccion();
+    const cuerpo = $("#importador-cuerpo");
+    if (cuerpo) cuerpo.scrollTop = 0;
+    $("#importador-titulo")?.focus({ preventScroll: true });
+  }
+
+  // ------------------------------------------------------------------ navegación por secciones (rediseño)
+  /* «Importar · Revisar · Lote · Novedades», en la cabecera (fuera del área que se desplaza). Cada botón lleva a su
+     sección y el de la sección que se está mirando queda marcado. Todo sigue en la misma página: cambiar de sección no
+     repinta ni descarta nada, y lo que no se ve sigue contando para validar y guardar. */
+  const SECCIONES = [["importar", "Importar"], ["revisar", "Revisar"], ["lote", "Lote"], ["novedades", "Novedades"]];
+  function anclaDe(seccion) {
+    if (seccion === "importar") return $("#imp-entrada");
+    if (seccion === "revisar") return $("#imp-pegado") || $("#imp-chat") || $("#imp-pdf");
+    if (seccion === "lote") return $("#imp-lote-inicio");
+    if (seccion === "novedades") return $("#imp-novedades");
+    return null;
+  }
+  function cuentaSeccion(seccion) {
+    if (!lote) return "";
+    if (seccion === "lote") return String(lote.fichas.filter((f) => conContenido(f)).length || "");
+    if (seccion === "revisar") {
+      const st = lote.chat;
+      const n = (st?.grupos?.length || 0) - (st?.eliminados?.length || 0) + (lote.pdf?.documentos?.length || 0);
+      return n > 0 ? String(n) : "";
+    }
+    return "";
+  }
+  function pintarNav() {
+    const nav = $("#importador-nav");
+    if (!nav) return;
+    if (!lote || vistaBorradores || persistencia.estado === "desconectado") { nav.hidden = true; nav.replaceChildren(); return; }
+    nav.hidden = false;
+    const lista = nodo("ul", "importador-nav-lista");
+    for (const [id, texto] of SECCIONES) {
+      const li = nodo("li");
+      const b = boton(texto, "ir-seccion", "importador-nav-boton", { seccion: id });
+      b.id = `importador-nav-${id}`;
+      const n = cuentaSeccion(id);
+      if (n) { const c = nodo("span", "importador-nav-cuenta", n); c.setAttribute("aria-label", id === "lote" ? `${n} fichas` : `${n} por revisar`); b.append(" ", c); }
+      if (!anclaDe(id)) b.classList.add("es-vacia");
+      li.append(b);
+      lista.append(li);
+    }
+    nav.replaceChildren(lista);
+    marcarSeccion();
+  }
+  // La sección que se está mirando: la última que empieza por encima de la parte alta del área que se desplaza.
+  /* Vistas del importador: una a la vez («Importar», «Revisar», «Lote», «Novedades»). Es presentación: todo el lote sigue
+     en el estado y en la página (las fichas y colores de otra vista cuentan igual para validar, guardar y respaldar; lo
+     escrito ya está en el lote al escribir). Cada vista recuerda su posición. Los recorridos que llevan a otra zona
+     (abrir el chat o el PDF, una ficha, un error, «Ver en el lote», Novedades) cambian la vista que corresponde. */
+  let estadoVista = { lote: null, vista: "importar", posicion: {} };
+  function vistaActual() {
+    if (estadoVista.lote !== lote) estadoVista = { lote, vista: "importar", posicion: {} };
+    return estadoVista.vista;
+  }
+  function marcarSeccion() {
+    const dialogo = $("#importador");
+    if (!dialogo) return;
+    if (!lote || vistaBorradores || persistencia.estado === "desconectado") { delete dialogo.dataset.vista; delete dialogo.dataset.seccion; return; }
+    const actual = vistaActual();
+    dialogo.dataset.vista = actual;
+    dialogo.dataset.seccion = actual; // los estilos de la zona de acciones dependen de la vista
+    document.querySelectorAll("#importador-nav [data-seccion]").forEach((b) => {
+      if (b.dataset.seccion === actual) b.setAttribute("aria-current", "page"); else b.removeAttribute("aria-current");
+    });
+  }
+  const alDesplazar = () => {};
+  const tituloVista = (v) => ({ importar: "#imp-entrada-titulo", revisar: "#imp-chat-titulo, #imp-pdf-titulo, #imp-pegado-titulo, #imp-revisar-vacio-titulo", lote: "#imp-lote-titulo", novedades: "#imp-novedades-titulo" }[v]);
+  // Cambia de vista (sin repintar: lo de cada vista ya está en la página). foco: el título de la vista.
+  function irAVista(v, { foco = true, arriba = false } = {}) {
+    if (!SECCIONES.some(([id]) => id === v) || !lote) return;
+    const cuerpo = $("#importador-cuerpo");
+    const antes = vistaActual();
+    if (antes !== v) {
+      if (cuerpo) estadoVista.posicion[antes] = cuerpo.scrollTop;
+      estadoVista.vista = v;
+      marcarSeccion();
+      if (cuerpo) cuerpo.scrollTop = arriba ? 0 : estadoVista.posicion[v] || 0;
+    } else if (arriba && cuerpo) cuerpo.scrollTop = 0;
+    if (foco) document.querySelector(tituloVista(v))?.focus({ preventScroll: true });
+  }
+  // Pulsar una vista en la navegación.
+  function irASeccion(seccion) {
+    if (seccion === "novedades" && !anclaDe("novedades")) { novedades().abrirSeccion(); return; }
+    irAVista(seccion);
   }
 
   function cerrar() {
@@ -5836,6 +6198,8 @@
     if (!dialogo) return;
     $("#importador-formulario").addEventListener("submit", (e) => { e.preventDefault(); if (lote && !vistaBorradores) guardarLote(); });
     dialogo.addEventListener("click", alClic);
+    // Rediseño: la sección marcada en la navegación sigue a lo que se mira.
+    $("#importador-cuerpo")?.addEventListener("scroll", alDesplazar, { passive: true });
     dialogo.addEventListener("pointerdown", () => { pulsando = true; }, true);
     for (const tipo of ["pointerup", "pointercancel"]) window.addEventListener(tipo, () => { pulsando = false; }, true);
     dialogo.addEventListener("input", alEscribir);

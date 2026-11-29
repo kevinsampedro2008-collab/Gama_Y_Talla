@@ -134,7 +134,11 @@ test('una sola zona de desplazamiento: extremos con la rueda en cuerpo, cabecera
   expect(Y, 'el panel de fondo tiene desplazamiento').toBeGreaterThan(100);
   await page.keyboard.press('Enter');
   await expect(importador(page)).toBeVisible();
-  for (const [i, t] of ['New Balance VENTANA A P18\nBlanco\nUnisex $200.000\n40 al 44', 'New Balance VENTANA B P18\nNegro\nDama $150.000\n36 al 39'].entries()) {
+  // Rediseño: se abre en la vista «Importar»; las fichas están en «Lote».
+  await importador(page).locator('#importador-nav-lote').click();
+  await expect(importador(page)).toHaveAttribute('data-vista', 'lote');
+  for (const [i, t] of
+ ['New Balance VENTANA A P18\nBlanco\nUnisex $200.000\n40 al 44', 'New Balance VENTANA B P18\nNegro\nDama $150.000\n36 al 39'].entries()) {
     if (i) await importador(page).getByRole('button', { name: 'Añadir otra publicación' }).click();
     await color(ficha(page, i), 0).getByLabel(MENSAJE).fill(t);
     await expect(color(ficha(page, i), 0).getByLabel(/^Tallas EU/)).not.toHaveValue('');
@@ -224,7 +228,10 @@ test('«Aplicar todos los ajustes»: dos fichas marcadas (una con dos colores), 
   const problemas = await abrirPanel(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: 'Importar desde WhatsApp' }).click();
+  await importador(page).locator('#importador-nav-lote').click(); // rediseño: las fichas están en la vista «Lote»
+  await expect(importador(page)).toHaveAttribute('data-vista', 'lote');
   const textos = [
+
     'New Balance VENTANA A P18\nBlanco\nHombre $200.000\n40 al 42',
     'New Balance VENTANA A P18\nNegro\nHombre $210.000\n41-42-43',
     'New Balance VENTANA B P18\nGris\nDama\n37',
