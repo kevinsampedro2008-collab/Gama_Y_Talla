@@ -10,7 +10,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { servicio } from '../etapa15/ayudas-panel.js';
 import {
-  crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, limpiar24, prepararJpg, chat, nombreFoto, exportacion,
+  irAFicha, seguirLasVistas, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, limpiar24, prepararJpg, chat, nombreFoto, exportacion,
   verVista, cargarChat, avanceChat, irAVista, esperarGuardadoLocal, recargar, propios, DIR24, MENSAJE, capturar24, elegirCategoria
 } from './ayudas24.js';
 
@@ -90,26 +90,27 @@ test('se aplica a todos los colores de las fichas elegidas (no abiertos y de otr
     await page.setViewportSize({ width: 1280, height: 800 });
   }
 
-  // Colores de la ficha 1: el abierto y uno que no estaba abierto (se abre desde el selector).
+  // Colores de la ficha 1: todos a la vista (etapa 24).
   await expect(formaColor(c1).getByRole('radio', { name: 'Foto de la zapatilla' })).toBeChecked();
-  await multi.getByRole('button', { name: /^Abrir el color 4,/ }).click();
   await expect(formaColor(color(multi, 3)).getByRole('radio', { name: 'Foto de la zapatilla' })).toBeChecked();
   // Cada color usa SU foto principal (la miniatura de la presentación es la de su galería).
   const srcPrincipal = await color(multi, 3).locator('.editor-foto img').first().getAttribute('src');
   await expect(formaColor(color(multi, 3)).locator('.editor-forma-vista.es-foto img')).toHaveAttribute('src', srcPrincipal || '');
   // Una ficha no elegida (la 2) sigue en círculo.
   const otra = fichaPorModelo(page, 'FORMA4 P24');
+  await irAFicha(page, /NIKE FORMA4 P24/); // etapa 24: una ficha activa a la vez
   await expect(formaColor(color(otra, 0)).getByRole('radio', { name: 'Círculo de color' })).toBeChecked();
-  // La ficha 14, en la página 2.
-  await importador(page).getByRole('button', { name: 'Página siguiente' }).first().click();
+  // La ficha 14 (etapa 24: se activa al buscarla).
   const ultima = fichaPorModelo(page, 'FORMA16 P24');
+  await irAFicha(page, /NIKE FORMA16 P24/);
   await expect(ultima).toBeVisible();
   await expect(formaColor(color(ultima, 0)).getByRole('radio', { name: 'Foto de la zapatilla' })).toBeChecked();
+  await irAFicha(page, /NIKE FORMA15 P24/);
   await expect(formaColor(color(fichaPorModelo(page, 'FORMA15 P24'), 0)).getByRole('radio', { name: 'Círculo de color' })).toBeChecked();
 
   // Guardar todo como oculto (categoría y precio de venta para todas, desde los ajustes; la presentación «Sin cambiar»).
-  await importador(page).getByRole('button', { name: 'Página anterior' }).first().click();
   await abrirAjustes(page);
+
   await ajustes(page).getByRole('button', { name: 'Elegir todas' }).click();
   await formaLote(page, 'Sin cambiar').check();
   await elegirCategoria(ajustes(page), 'URBANAS');
@@ -139,7 +140,9 @@ test('«Sin cambiar» conserva la mezcla; aplicar solo la presentación; repetir
   await irAVista(page, 'importar');
   await importador(page).getByRole('button', { name: 'Escribir una ficha a mano' }).click();
   await expect(importador(page)).toHaveAttribute('data-vista', 'lote');
+  seguirLasVistas(page); // etapa 24: con dos fichas, la que se usa pasa a ser la activa
   await color(ficha(page, 0), 0).getByLabel(MENSAJE).fill('NIKE MANO UNO P24 HOMBRE $100.000\nEU 40 al 42\nColor: Blanco');
+
   await importador(page).getByRole('button', { name: 'Añadir otra publicación' }).click();
   await color(ficha(page, 1), 0).getByLabel(MENSAJE).fill('NIKE MANO DOS P24 HOMBRE $100.000\nEU 40 al 42\nColor: Negro');
   const [f1, f2] = [ficha(page, 0), ficha(page, 1)];

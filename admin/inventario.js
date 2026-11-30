@@ -340,8 +340,10 @@
   /* Etapa 24: la memoria lleva también «modelos» (equivalencias de nombres de cada proveedor). Es opcional: una memoria
      anterior, sin ella, se sigue leyendo igual (sin equivalencias). */
   const MODELOS_MAX = 5000;
-  function empaquetarMemoria({ ambito, proveedores, asociaciones, historial, modelos = [] }) {
-    return new Blob([JSON.stringify({ formato: FORMATO, version: VERSION, exportado: new Date().toISOString(), ambito: { proyecto: ambito.proyecto, usuario: ambito.usuario }, proveedores, asociaciones, historial, modelos })], { type: "application/json" });
+  // Etapa 24: también «colores» (nombres confirmados para una foto exacta, sugerir-colores.js). Opcional como «modelos».
+  const COLORES_MAX = 30000;
+  function empaquetarMemoria({ ambito, proveedores, asociaciones, historial, modelos = [], colores = [] }) {
+    return new Blob([JSON.stringify({ formato: FORMATO, version: VERSION, exportado: new Date().toISOString(), ambito: { proyecto: ambito.proyecto, usuario: ambito.usuario }, proveedores, asociaciones, historial, modelos, colores })], { type: "application/json" });
   }
   /* Valida un archivo de memoria. Devuelve { ambito, proveedores, asociaciones, historial, descartados } o lanza
      Error con el motivo. No escribe nada. */
@@ -355,6 +357,7 @@
     if (!d.ambito || typeof d.ambito.proyecto !== "string" || d.ambito.proyecto.length > 300 || !UUID.test(String(d.ambito.usuario))) throw new Error("El archivo no indica su proyecto y usuario.");
     for (const k of Object.keys(LIMITES)) if (!Array.isArray(d[k]) || d[k].length > LIMITES[k]) throw new Error(`La lista de ${k} no es válida.`);
     if (d.modelos !== undefined && (!Array.isArray(d.modelos) || d.modelos.length > MODELOS_MAX)) throw new Error("La lista de equivalencias de modelos no es válida.");
+    if (d.colores !== undefined && (!Array.isArray(d.colores) || d.colores.length > COLORES_MAX)) throw new Error("La lista de nombres de color no es válida.");
     const limpiar = (lista, f) => { const ok = lista.map(f).filter(Boolean); return [...new Map(ok.map((x) => [x.id, x])).values()]; };
     const proveedores = limpiar(d.proveedores, proveedorLimpio);
     const conocidos = new Set(proveedores.map((p) => p.id));
@@ -364,8 +367,14 @@
     const crudas = Array.isArray(d.modelos) ? d.modelos : [];
     const equivalencia = window.GamaTallaTextoProveedor?.equivalenciaLimpia;
     const modelos = equivalencia ? limpiar(crudas, (x) => { const e = equivalencia(x); return e && ID_PROVEEDOR.test(e.proveedor) && (conocidos.has(e.proveedor) || e.proveedor.startsWith("perfil:")) ? e : null; }) : [];
-    return { ambito: { proyecto: d.ambito.proyecto, usuario: d.ambito.usuario }, proveedores, asociaciones, historial, modelos,
-      descartados: d.proveedores.length + d.asociaciones.length + d.historial.length + crudas.length - proveedores.length - asociaciones.length - historial.length - modelos.length };
+    // Nombres de color: los mismos proveedores (uno de esta memoria o un perfil). Sin el módulo, la lista no se puede
+    // validar: el archivo se rechaza (importar sin ellos sería un respaldo incompleto sin decirlo).
+    const crudosColores = Array.isArray(d.colores) ? d.colores : [];
+    const limpio = window.GamaTallaSugerirColores?.recuerdoLimpio;
+    if (crudosColores.length && !limpio) throw new Error("Esta versión del panel no puede leer los nombres de color del archivo.");
+    const colores = crudosColores.length ? limpiar(crudosColores, (x) => { const r = limpio(x); return r && (conocidos.has(r.proveedor) || r.proveedor.startsWith("perfil:")) ? r : null; }) : [];
+    return { ambito: { proyecto: d.ambito.proyecto, usuario: d.ambito.usuario }, proveedores, asociaciones, historial, modelos, colores,
+      descartados: d.proveedores.length + d.asociaciones.length + d.historial.length + crudas.length + crudosColores.length - proveedores.length - asociaciones.length - historial.length - modelos.length - colores.length };
   }
   /* Memoria de OTRO proyecto o usuario: sus UUID no valen aquí. Se conservan la huella y la descripción de
      cada relación como «por vincular» (hay que buscarla y confirmarla); el historial no se importa. */

@@ -16,6 +16,7 @@ import {
   PANEL, SITIO, entorno, servicio, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, configurarPanel, ingresar,
   limpiarRestosDePruebas, revisarDisposicion, borrarCatalogo, prepararFotos, objetosDe, borrarObjetos
 } from '../etapa16/ayudas-catalogo.js';
+import { seguirLasVistas, totalFichas } from '../etapa20/ayudas20.js'; // etapa 24: una ficha activa
 import { abrirDetalle } from '../etapa9/ayudas.js';
 import { elegirCategoria, campoCategoria } from '../etapa15/ayudas-panel.js'; // etapa 20: selector de categorías
 
@@ -59,7 +60,8 @@ test.afterEach(async () => { await limpiarRev(); });
 
 // ---------------------------------------------------------------- ayudas
 const importador = (page) => page.locator('#importador');
-const ficha = (page, n) => importador(page).locator('.importador-ficha').nth(n);
+// Etapa 24: una ficha activa a la vez; la n-ésima (desde 0) por su número (seguirLasVistas la activa si hace falta).
+const ficha = (page, n) => importador(page).locator(`.importador-ficha[data-numero="${n + 1}"]`);
 const color = (f, n) => f.locator('.importador-color').nth(n);
 const tono = (raiz) => raiz.getByRole('textbox', { name: 'Tono del círculo', exact: true });
 const recuadro = (raiz) => raiz.locator('input[type="color"]');
@@ -68,6 +70,7 @@ async function abrirPanel(page) {
   const problemas = [];
   page.on('pageerror', (e) => problemas.push(`EXCEPCIÓN: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problemas.push(m.text()); });
+  seguirLasVistas(page); // etapa 24: activa la ficha pedida (una ficha activa a la vez)
   await configurarPanel(page);
   await page.goto(PANEL);
   await ingresar(page, admin);
@@ -162,7 +165,7 @@ test('importador: el mensaje primero, luego fotos, datos y ajustes; añadir enfo
   await f2.getByRole('button', { name: 'Agrupar como color de la ficha 1' }).click();
 
   // Agrupadas: cada color conserva su mensaje, sus fotos y sus datos (también lo editado a mano).
-  await expect(importador(page).locator('.importador-ficha')).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   const c1 = color(f1, 0);
   const c2 = color(f1, 1);
   await expect(c1.getByLabel(MENSAJE)).toHaveValue(/Blanco/);

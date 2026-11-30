@@ -9,7 +9,7 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, servicio, entrarAlPanel, abrirImportador, importador, recargar, esperarGuardadoLocal, seccionPdf, ficha, fichas, color, entorno,
+totalFichas, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, servicio, entrarAlPanel, abrirImportador, importador, recargar, esperarGuardadoLocal, seccionPdf, ficha, fichas, color, entorno,
   limpiar23, producto23, productos23, crearCatalogo23, entrega, novedades, novedad, filtro, ver, aplicar, avisoNov, importarEntrega, elegirProveedor, elegirModo, vincular, memoria, contarEscrituras,
   abrirLoteNuevo, pie, propios, capturar23, PDFS23, MENSAJE
 } from './ayudas23.js';
@@ -353,7 +353,7 @@ test('base anterior (versión 1) y respaldo anterior: se abren sin perder nada',
   await abrirImportador(page);
   await expect(importador(page).locator('#imp-perfiles')).toContainText('Perfil Anterior', { useInnerText: false });
   const m = await memoria(page);
-  expect([m.version, m.asociaciones.length]).toEqual([4, 0]); // etapa 24: versión 4 (se añade «modelos»)
+  expect([m.version, m.asociaciones.length]).toEqual([5, 0]); // etapa 24: versión 5 (se añaden «modelos» y «colores»)
   // Un respaldo de la etapa 22: sin inventario, identidades ni relaciones pendientes.
   await ficha(page, 0).getByLabel(MENSAJE).fill('FILA RETRO P23 DAMA $100.000\nTallas 36 al 38');
   await expect(ficha(page, 0).getByRole('textbox', { name: /^Modelo/ })).toHaveValue('RETRO P23');
@@ -373,7 +373,7 @@ test('base anterior (versión 1) y respaldo anterior: se abren sin perder nada',
   await borradores.locator('#imp-respaldo-archivo').setInputFiles(archivo);
   await expect(borradores).toContainText('Respaldo importado');
   await borradores.locator('[data-borrador="44444444-4444-4444-8444-444444444444"]').getByRole('button', { name: /^Continuar/ }).click();
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   await expect(ficha(page, 0).getByRole('textbox', { name: /^Modelo/ })).toHaveValue('RETRO P23');
   // Un respaldo con decisiones de OTRO usuario: se conservan los datos, no los destinos ni las operaciones.
   json.borrador.id = '55555555-5555-4555-8555-555555555555';

@@ -57,7 +57,9 @@ const ARCHIVOS = [
   // Etapa 23: reconocer el inventario y comparar entregas.
   'admin/inventario.js', 'admin/novedades.js',
   // Etapa 24: exportación de WhatsApp (ZIP, carpeta o TXT con sus archivos). Sin dependencias.
-  'admin/leer-zip.js', 'admin/exportacion-chat.js', 'admin/importar-chat.js', 'admin/plazo.js'
+  'admin/leer-zip.js', 'admin/exportacion-chat.js', 'admin/importar-chat.js', 'admin/plazo.js',
+  // Etapa 24: desplazamiento rápido de las ventanas largas y «Sugerir colores» del lote.
+  'admin/desplazamiento.js', 'admin/sugerir-colores.js'
 ];
 // Carpetas completas: el SDK del panel y three.js (con Draco), que la escena importa por import map.
 // Etapa 21: PDF.js fijado (pdf.min.mjs, su worker, licencia y nota de origen).
@@ -196,7 +198,7 @@ export function construir({ raiz = RAIZ_REPO, salida, env = process.env } = {}) 
 // archivos versionados de _headers existen y son los únicos «immutable».
 export function verificarPaquete(destino, versionados) {
   const problemas = [];
-  const fuentes = ['index.html', 'styles.css', 'app.js', 'assets/js/catalog-intro.js', 'assets/js/catalog-intro-escena.js', 'assets/css/catalog-intro.css', 'admin/index.html', 'admin/admin.js', 'admin/editor.js', 'admin/fotos.js', 'admin/admin.css', 'admin/texto-proveedor.js', 'admin/importador.js', 'admin/separar-publicaciones.js', 'admin/borradores.js', 'admin/categorias.js', 'admin/catalogo-pdf.js', 'admin/inventario.js', 'admin/novedades.js', 'admin/leer-zip.js', 'admin/exportacion-chat.js', 'admin/importar-chat.js', 'admin/plazo.js']
+  const fuentes = ['index.html', 'styles.css', 'app.js', 'assets/js/catalog-intro.js', 'assets/js/catalog-intro-escena.js', 'assets/css/catalog-intro.css', 'admin/index.html', 'admin/admin.js', 'admin/editor.js', 'admin/fotos.js', 'admin/admin.css', 'admin/texto-proveedor.js', 'admin/importador.js', 'admin/separar-publicaciones.js', 'admin/borradores.js', 'admin/categorias.js', 'admin/catalogo-pdf.js', 'admin/inventario.js', 'admin/novedades.js', 'admin/leer-zip.js', 'admin/exportacion-chat.js', 'admin/importar-chat.js', 'admin/plazo.js', 'admin/desplazamiento.js', 'admin/sugerir-colores.js']
     .filter((f) => fs.existsSync(path.join(destino, f)));
   // Etapa 21: catalogo-pdf.js carga PDF.js por import() desde su carpeta de vendor: debe estar en el paquete.
   const lectorPdf = path.join(destino, 'admin/catalogo-pdf.js');

@@ -11,7 +11,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  entorno, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, revisarDisposicion, limpiar20, productos20, prepararFotos20,
+totalFichas, entorno, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, revisarDisposicion, limpiar20, productos20, prepararFotos20,
   entrarAlPanel, abrirImportador, importador, ficha, fichas, color, recargar, esperarGuardadoLocal, pegarVarias, capturar,
   elegirCategoria, MENSAJE
 } from './ayudas20.js';
@@ -141,9 +141,12 @@ test.describe('importador', () => {
     await expect(campos.nth(3)).toBeFocused();
     await capturar(page, problemas, browserName, `colores-revision-${browserName}-1280.png`);
     await s.getByRole('button', { name: 'Crear 5 publicaciones' }).dblclick();
-    await expect(fichas(page)).toHaveCount(5);
+    await expect.poll(() => totalFichas(page)).toBe(5);
     await expect(importador(page).locator('#importador-resultado')).toContainText('Se crearon 5 publicaciones (fichas 1 a 5), con 9 colores en total.');
-    expect(await Promise.all([0, 1, 2, 3, 4].map((i) => colores(ficha(page, i)).count()))).toEqual([1, 2, 3, 2, 1]);
+    // Etapa 24: una ficha activa a la vez: se cuentan una tras otra (cada una se activa al contarla).
+    const porFicha = [];
+    for (const i of [0, 1, 2, 3, 4]) porFicha.push(await colores(ficha(page, i)).count());
+    expect(porFicha).toEqual([1, 2, 3, 2, 1]);
     // Encabezados de interfaz «Color N»; los nombres preparados quedan vacíos y «Revisar».
     const nike = ficha(page, 1);
     await expect(colores(nike).nth(0).locator('h4')).toHaveText('Color 1');

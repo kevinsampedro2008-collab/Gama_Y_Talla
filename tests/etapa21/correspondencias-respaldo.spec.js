@@ -14,7 +14,7 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  entorno, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, abrirImportador, importador, ficha, fichas,
+totalFichas, entorno, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, abrirImportador, importador, ficha, fichas,
   esperarGuardadoLocal, limpiar21, productos21, crearPdf, porPaginas, TARJETAS, catalogosSinteticos, seccionPdf, tarjetaPdf, abrirPdf, subirPdfs,
   verTodas, PDFS21
 } from './ayudas21.js';
@@ -124,7 +124,7 @@ test.describe('importador: aproximadas y respaldo con imágenes del PDF', () => 
     await expect(t1).toContainText('Coste del proveedor: pendiente hasta que confirmes la correspondencia con «verde-precios.pdf» (foto parecida, no idéntica).');
     await expect(seccionPdf(page).locator('#imp-pdf-resumen')).toContainText('1 con dudas');
     await seccionPdf(page).getByRole('button', { name: /^Añadir al lote/ }).click();
-    await expect(fichas(page)).toHaveCount(1);
+    await expect.poll(() => totalFichas(page)).toBe(1);
     const f = ficha(page, 0);
     await expect(f.getByRole('textbox', { name: /^Modelo/ })).toHaveValue('ROJO P21');
     await expect(f.getByLabel(/^Precio del proveedor/)).toHaveValue('');
@@ -160,7 +160,7 @@ test.describe('importador: aproximadas y respaldo con imágenes del PDF', () => 
       await expect(seccionPdf(page).locator('#imp-pdf-resumen')).toContainText('0 con dudas');
       // Y la ficha que se añade: coste, texto preparado y procedencia son de la tarjeta exacta.
       await seccionPdf(page).getByRole('button', { name: /^Añadir al lote/ }).click();
-      await expect(fichas(page)).toHaveCount(1);
+      await expect.poll(() => totalFichas(page)).toBe(1);
       const f = ficha(page, 0);
       await expect(f.getByLabel(/^Precio del proveedor/)).toHaveValue('95000');
       await expect(f.getByLabel(/^Precio de venta/)).toHaveValue('150000');

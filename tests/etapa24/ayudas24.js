@@ -25,19 +25,8 @@ export async function limpiar24() {
   if (productos.length) await borrarCatalogo({ productos, variantes: productos.flatMap((p) => p.variantes) });
   return productos.length;
 }
-/* Etapa 24: un lote grande se pinta por páginas. Total de fichas del lote (el índice lo dice; sin paginar, las que hay)
-   y cómo llegar a una ficha que no está en la página visible (por el índice). */
-export async function totalFichas(page) {
-  const indice = page.locator('#importador #imp-indice summary');
-  if (await indice.count()) return Number((await indice.textContent()).match(/Todas las fichas \((\d+)\)/)[1]);
-  return page.locator('#importador .importador-ficha').count();
-}
-export async function irAFicha(page, nombre) {
-  const indice = page.locator('#importador #imp-indice');
-  if (!(await indice.count())) return;
-  if (!(await indice.evaluate((d) => /** @type {HTMLDetailsElement} */ (d).open))) await indice.locator('summary').click();
-  await page.locator('#importador #imp-indice').getByRole('button', { name: nombre }).first().click();
-}
+/* Etapa 24: el lote muestra una ficha a la vez (la activa). `totalFichas`, `activarFicha` e `irAFicha` están en
+   ayudas20.js (se exportan desde aquí). */
 export const productos24 = () => servicio('GET', `/rest/v1/productos?select=id,nombre,marca,publico,activo,ultima_operacion,variantes(id,color,precio,orden,fotos(ruta,orden),tallas(talla,estado))&nombre=like.*${encodeURIComponent(' P24')}&order=creado_en`);
 
 // ------------------------------------------------------------------ fotos

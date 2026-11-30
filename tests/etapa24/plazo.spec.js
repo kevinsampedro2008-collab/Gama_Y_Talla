@@ -7,7 +7,7 @@
 import { test, expect } from '@playwright/test';
 import { entorno, servicio } from '../etapa15/ayudas-panel.js';
 import {
-  crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, recargar,
+totalFichas, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, recargar,
   seccion, publicacion, verVista, cargarChat, marcar, anadirAlLote, contarEscrituras, propios, abrirImportador, esperarGuardadoLocal, elegirCategoria, capturar24
 } from './ayudas24.js';
 import { abrirDetalle } from '../etapa9/ayudas.js';
@@ -248,7 +248,7 @@ test('importador: duración por ficha, ajustes para varias (Sin cambiar / días)
   await marcar(page, 1);
   await marcar(page, 2);
   await anadirAlLote(page);
-  await expect(fichas(page)).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   const [f1, f2] = [ficha(page, 0), ficha(page, 1)];
   await completar(f1, 'GRIS');
   await completar(f2, 'NEGRO');

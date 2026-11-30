@@ -92,9 +92,8 @@ test('seleccionar todo y añadir las seleccionadas: listas, pendientes, ya incor
   await expect(avanceChat(page)).toHaveCount(0, { timeout: 1500000 });
   console.log(`${browserName}: 194 publicaciones con sus fotos añadidas en ${Math.round((Date.now() - t0) / 1000)} s`);
   expect(Math.abs((await lugar(pub(page, 'MODELO120 P24'))) - antes)).toBeLessThanOrEqual(2);
-  // El lote se pinta por páginas: el total lo dice su índice.
+  // Etapa 24: el total de fichas del lote (se ve una: la activa).
   await expect.poll(() => totalFichas(page)).toBe(1 + 194);
-  await expect(fichas(page)).toHaveCount(12);
   await expect(barra(page)).toContainText('Se añadieron 194 zapatillas al lote');
   await expect(barra(page)).toContainText('3 siguen pendientes y seleccionadas');
   await expect(barra(page)).toContainText('1 ya estaba en el lote: no se repitió');

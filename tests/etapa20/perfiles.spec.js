@@ -9,7 +9,7 @@
  */
 import { test, expect } from '@playwright/test';
 import {
-  entorno, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, limpiar20, entrarAlPanel, abrirImportador, importador, ficha, fichas, color,
+totalFichas, entorno, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, limpiar20, entrarAlPanel, abrirImportador, importador, ficha, fichas, color,
   radioPublico, recargar, esperarGuardadoLocal, capturar, MENSAJE, elegirCategoria, campoCategoria
 } from './ayudas20.js';
 
@@ -147,7 +147,7 @@ test('dos proveedores: reglas distintas, correcciones a mano conservadas; editar
   await recargar(page, problemas, browserName);
   await abrirImportador(page);
   await importador(page).locator('#imp-borradores').getByRole('button', { name: /^Continuar el borrador Proveedor A P20/ }).click();
-  await expect(fichas(page)).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   await expect(modelo(ficha(page, 0))).toHaveValue('9060 R P20');
   await expect(tallas(color(ficha(page, 0), 0))).toHaveValue('36; 37');
   await expect(categoria(ficha(page, 0))).toHaveValue('RUNNING');

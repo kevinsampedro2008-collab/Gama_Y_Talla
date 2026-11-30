@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, crearZip, DIR24, recargar, esperarGuardadoLocal,
+totalFichas, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, crearZip, DIR24, recargar, esperarGuardadoLocal,
   seccion, publicacion, verVista, casilla, anadir, pieChat, abrirChat, cargarChat, marcar, anadirAlLote, avanceChat, contarEscrituras, propios, radioPublico, mensajesGuardados, productos24, elegirCategoria,
   fallarBorrador, restaurarBorrador, intentos, novedades, novedad, elegirProveedor, memoria, aplicar, abrirLoteNuevo, abrirImportador, estadoLocal, objetosDe, ver
 } from './ayudas24.js';
@@ -67,7 +67,7 @@ test('recargar conserva periodo, grupos y decisiones; las fotos se vuelven a ele
     const leer = (nombre) => new Promise((ok) => { const r = db.transaction(nombre).objectStore(nombre).getAll(); r.onsuccess = () => ok(r.result); });
     return { version: db.version, fotos: (await leer('fotos')).map((f) => [f.clase, f.bytes.byteLength]), borradores: (await leer('borradores')).length };
   });
-  expect([guardado.version, guardado.fotos, guardado.borradores]).toEqual([4, [['chat', Buffer.byteLength(texto)]], 1]); // etapa 24: versión 4 (se añade «modelos»)
+  expect([guardado.version, guardado.fotos, guardado.borradores]).toEqual([5, [['chat', Buffer.byteLength(texto)]], 1]); // etapa 24: versión 5 (se añaden «modelos» y «colores»)
   await recargar(page, problemas, browserName);
   await abrirImportador(page);
   await expect(importador(page).locator('.importador-borrador-meta').first()).toContainText('la revisión de un chat exportado');
@@ -95,13 +95,13 @@ test('recargar conserva periodo, grupos y decisiones; las fotos se vuelven a ele
   await una.first().check();
   await expect(seccion(page).locator('#imp-chat-elegidas')).toContainText('Se añadirán 2 zapatillas con 3 colores y 3 fotografías');
   await anadirAlLote(page);
-  await expect(fichas(page)).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   await expect(ficha(page, 1).locator('.importador-color')).toHaveCount(2);
   // Lo añadido sí queda con sus fotos: tras recargar otra vez no hace falta el ZIP.
   await esperarGuardadoLocal(page);
   await recargar(page, problemas, browserName);
   await continuar(page);
-  await expect(fichas(page)).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   await expect(ficha(page, 0).locator('.editor-foto.es-lista')).toHaveCount(1);
   await expect(ficha(page, 1).locator('.editor-foto.es-lista')).toHaveCount(2);
   expect(propios(problemas)).toEqual([]);
@@ -150,7 +150,7 @@ test('omitida → otra exportación con la foto: completa el mismo color sin dup
   await expect(publicacion(page, 1)).toContainText('Ya está en el lote y ahora hay 1 fotografía más');
   await seccion(page).getByRole('button', { name: 'Completar en el lote (1 fotografía)' }).click();
   await expect(avanceChat(page)).toHaveCount(0, { timeout: 60000 });
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   await expect(ficha(page, 0).locator('.editor-foto.es-lista')).toHaveCount(1);
   await expect(color(ficha(page, 0), 0).getByRole('textbox', { name: /^Color/ })).toHaveValue('NEGRO A MANO');
   await expect(color(ficha(page, 0), 0).locator('.importador-chat-nota')).toHaveCount(0);
@@ -386,7 +386,7 @@ test('la base local se amplía sin tocar lo anterior (versión 2 → 4: «mensaj
     await B2.guardarModelos('x', { poner: [{ id: 'm-1', proveedor: 'perfil:p' }] });
     return { version: db.version, perfiles: await B2.listarPerfiles('x'), asociaciones: (await B2.leerMemoria('x')).asociaciones, mensajes: await B2.leerMensajes('x'), otro: await B2.leerMensajes('y'), modelos: await B2.leerModelos('x'), deOtro: await B2.leerModelos('y'), almacenes: [...db.objectStoreNames] };
   });
-  expect(r).toMatchObject({ version: 4, perfiles: [{ id: '1' }], asociaciones: [{ id: '2' }], otro: [{ n: 9 }], modelos: [{ id: 'm-1' }], deOtro: [], almacenes: ['asociaciones', 'borradores', 'fotos', 'historial', 'mensajes', 'modelos', 'perfiles', 'proveedores'] });
+  expect(r).toMatchObject({ version: 5, perfiles: [{ id: '1' }], asociaciones: [{ id: '2' }], otro: [{ n: 9 }], modelos: [{ id: 'm-1' }], deOtro: [], almacenes: ['asociaciones', 'borradores', 'colores', 'fotos', 'historial', 'mensajes', 'modelos', 'perfiles', 'proveedores'] });
   expect(r.mensajes).toEqual([{ id: 'b'.repeat(64), n: 2, previo: 1 }]);
   expect(problemas).toEqual([]);
 });

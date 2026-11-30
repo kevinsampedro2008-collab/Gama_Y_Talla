@@ -167,7 +167,7 @@ test.describe('revisión del chat', () => {
     await expect(barra(page)).toContainText('3 seleccionadas · 3 listas · 0 pendientes · 0 ya incorporadas → 1 ficha nueva, 3 colores y 3 fotos');
     await importador(page).locator('#imp-chat-anadir-seleccion').click();
     await expect(avanceChat(page)).toHaveCount(0, { timeout: 120000 });
-    await expect(fichas(page)).toHaveCount(1);
+    await expect.poll(() => totalFichas(page)).toBe(1);
     await expect(ficha(page, 0).locator('.importador-color')).toHaveCount(3);
     for (const n of [1, 5, 6, 7, 8]) await expect(pub(page, n)).not.toContainText('En el lote');
     // Cada color conserva su texto, su procedencia y su importe; el condicionado no se toma solo como ordinario.
@@ -189,13 +189,12 @@ test.describe('revisión del chat', () => {
     await importador(page).locator('#imp-chat-anadir-seleccion').click();
     await expect(avanceChat(page)).toHaveCount(0, { timeout: 180000 });
     // Retro 1 Unisex (3 + 5 = 8 colores), Jordan Retro 1 (3), Retro 4 (2) y Retro 1 Hombre (1): 4 fichas.
-    await expect(fichas(page)).toHaveCount(4);
+    await expect.poll(() => totalFichas(page)).toBe(4);
     await expect(ficha(page, 0).locator('.importador-color')).toHaveCount(8);
     await expect(color(ficha(page, 0), 0).getByLabel(/^Color \(obligatorio\)/)).toHaveValue('AZUL P24');
     await expect(color(ficha(page, 0), 0).getByLabel('Precio del proveedor (COP)')).toHaveValue('95000');
     // El nuevo color de la publicación 1 lleva SU texto y su importe (100.000), sin copiar el de otra.
-    // Rediseño: con más de tres colores, el color se abre para ver su formulario.
-    await ficha(page, 0).getByRole('button', { name: /^Abrir el color 4,/ }).click();
+    // Etapa 24: todos los colores a la vista (no hay que abrir ninguno).
     await expect(color(ficha(page, 0), 3)).toContainText('Negro con blanco');
     await expect(color(ficha(page, 0), 3).getByLabel(/^Color \(obligatorio\)/)).toHaveValue('NEGRO CON BLANCO');
     await expect(color(ficha(page, 0), 3)).toContainText('100.000, es condicionado (precio al por mayor)');
@@ -213,12 +212,12 @@ test.describe('revisión del chat', () => {
     await expect(barra(page).locator('#imp-chat-barra-estado')).toHaveAttribute('title', '5 seleccionadas · 2 listas · 0 pendientes · 3 ya incorporadas → 0 fichas nuevas, 2 colores y 3 fotos');
     await importador(page).locator('#imp-chat-anadir-seleccion').click();
     await expect(avanceChat(page)).toHaveCount(0, { timeout: 120000 });
-    await expect(fichas(page)).toHaveCount(4);
+    await expect.poll(() => totalFichas(page)).toBe(4);
     await expect(ficha(page, 0).locator('.importador-color')).toHaveCount(10);
-    // Rediseño: con más de tres colores están plegados; su fila dice cuántas fotos tiene cada uno.
+    // Etapa 24: el resumen de cada color dice cuántas fotos tiene.
     await expect(color(ficha(page, 0), 9)).toContainText('2 fotos');
     await expect(color(ficha(page, 0), 8)).toContainText('1 foto');
-    await ficha(page, 0).getByRole('button', { name: /^Abrir el color 10,/ }).click();
+
     await expect(color(ficha(page, 0), 9).locator('.editor-foto')).toHaveCount(2);
     expect([e.guardar, e.subir]).toEqual([0, 0]);
     expect(propios(problemas).filter((l) => !/stylesheet because its hash/.test(l))).toEqual([]);
@@ -313,7 +312,7 @@ test.describe('revisión del chat', () => {
     for (const n of [1, 2]) await casilla(pub(page, n), 'Seleccionar').check();
     await importador(page).locator('#imp-chat-anadir-seleccion').click();
     await expect(avanceChat(page)).toHaveCount(0, { timeout: 120000 });
-    await expect(fichas(page)).toHaveCount(1);
+    await expect.poll(() => totalFichas(page)).toBe(1);
     await expect(ficha(page, 0).getByRole('textbox', { name: /^Modelo/ })).toHaveValue('JORDAN RETRO 1 P24');
     await expect(ficha(page, 0).locator('.importador-color')).toHaveCount(2);
     await esperarGuardadoLocal(page);
@@ -336,7 +335,7 @@ test.describe('revisión del chat', () => {
     await expect(barra(page)).toContainText('6 seleccionadas · 4 listas · 0 pendientes · 2 ya incorporadas → 1 ficha nueva, 4 colores y 4 fotos');
     await importador(page).locator('#imp-chat-anadir-seleccion').click();
     await expect(avanceChat(page)).toHaveCount(0, { timeout: 120000 });
-    await expect(fichas(page)).toHaveCount(2);
+    await expect.poll(() => totalFichas(page)).toBe(2);
     await expect(ficha(page, 0).locator('.importador-color')).toHaveCount(5);
     await expect(ficha(page, 1).getByRole('textbox', { name: /^Modelo/ })).toHaveValue('RETRO 1 P24');
     // Reimportar la misma exportación: nada nuevo; ni fichas ni colores repetidos.
@@ -344,7 +343,7 @@ test.describe('revisión del chat', () => {
     await barra(page).getByRole('button', { name: 'Quitar selección' }).click();
     await importador(page).getByRole('button', { name: /^Seleccionar todo:/ }).click();
     await expect(barra(page)).toContainText(/0 listas · 0 pendientes · 6 ya incorporadas/);
-    await expect(fichas(page)).toHaveCount(2);
+    await expect.poll(() => totalFichas(page)).toBe(2);
     await expect(ficha(page, 0).locator('.importador-color')).toHaveCount(5);
     expect(propios(problemas).filter((l) => !/stylesheet because its hash/.test(l))).toEqual([]);
   });
@@ -385,17 +384,19 @@ test.describe('revisión del chat', () => {
     await importador(page).locator('#imp-chat-anadir-seleccion').click();
     await expect(avanceChat(page)).toHaveCount(0, { timeout: 120000 });
     // Una ficha nueva con 2 colores y la reconocida, que se resuelve en Novedades (no se crea otra zapatilla).
-    await expect(fichas(page)).toHaveCount(2);
+    await expect.poll(() => totalFichas(page)).toBe(2);
+    // Etapa 24: una ficha a la vez; la de dos colores es una de las dos.
     const conDos = importador(page).locator('.importador-ficha').filter({ has: page.locator('.importador-color:nth-of-type(2)') });
     await expect(conDos).toHaveCount(1);
-    await expect(importador(page).locator('.importador-nov-ficha')).toHaveCount(1);
-    await expect(importador(page).locator('.importador-nov-ficha')).toContainText('Corresponde a NIKE RETRO 1 P24 · GRIS');
+    // Etapa 24: la ficha reconocida se busca entre las del lote (una activa a la vez).
+    await expect(importador(page).locator('.importador-ficha .importador-nov-ficha')).toHaveCount(1);
+    await expect(importador(page).locator('.importador-ficha .importador-nov-ficha')).toContainText('Corresponde a NIKE RETRO 1 P24 · GRIS');
     expect((await productos24()).length).toBe(1);
     expect([e.guardar, e.subir]).toEqual([1, 1]);
     expect(propios(problemas).filter((l) => !/stylesheet because its hash/.test(l))).toEqual([]);
   });
 
-  test('lote grande por páginas: lo escrito se conserva, un error lleva a su ficha y la ventana responde durante la incorporación', async ({ page }) => {
+  test('lote grande (una ficha activa): lo escrito se conserva, un error lleva a su ficha y la ventana responde durante la incorporación', async ({ page }) => {
     const problemas = await entrarAlPanel(page, admin);
     const e = contarEscrituras(page);
     const archivos = {};
@@ -404,32 +405,34 @@ test.describe('revisión del chat', () => {
     await verVista(page, 'Todas');
     await importador(page).getByRole('button', { name: /^Seleccionar todo:/ }).click();
     await importador(page).locator('#imp-chat-anadir-seleccion').click();
-    // Mientras las fotos se optimizan, la ventana responde: cambiar de página y escribir.
+    // Mientras las fotos se optimizan, la ventana responde: cambiar de ficha y escribir.
     await expect(avanceChat(page)).toBeVisible();
+    await expect.poll(() => totalFichas(page), { timeout: 120000 }).toBeGreaterThanOrEqual(13);
     const t = Date.now();
-    await importador(page).locator('#imp-pagina-siguiente').click();
-    await expect(importador(page).locator('#imp-paginas-estado')).toHaveText('Fichas 13–24 de 40 · página 2 de 4');
+    await irAFicha(page, /^Ficha 13 ·/);
+    await expect(importador(page).locator('.importador-ficha')).toHaveAttribute('data-numero', '13');
     const respuesta = Date.now() - t;
     expect(respuesta).toBeLessThan(5000);
-    await expect(avanceChat(page)).toBeVisible(); // seguía incorporando
-    await ficha(page, 0).getByRole('textbox', { name: /^Modelo/ }).fill('PAGINA13 EDITADA P24');
-    await importador(page).locator('#imp-pagina-anterior').click();
-    await importador(page).locator('#imp-pagina-siguiente').click();
-    await expect(ficha(page, 0).getByRole('textbox', { name: /^Modelo/ })).toHaveValue('PAGINA13 EDITADA P24');
+    await ficha(page, 12).getByRole('textbox', { name: /^Modelo/ }).fill('PAGINA13 EDITADA P24');
+    await irAFicha(page, /^Ficha 1 ·/);
+    await irAFicha(page, /^Ficha 13 ·/);
+    await expect(ficha(page, 12).getByRole('textbox', { name: /^Modelo/ })).toHaveValue('PAGINA13 EDITADA P24');
     await expect(avanceChat(page)).toHaveCount(0, { timeout: 240000 });
     expect(await totalFichas(page)).toBe(40);
-    await expect(fichas(page)).toHaveCount(12);
-    await expect(ficha(page, 0).getByRole('textbox', { name: /^Modelo/ })).toHaveValue('PAGINA13 EDITADA P24');
-    // Guardar valida TODO el lote (también lo no pintado): el primer error lleva a su página y su campo.
-    await importador(page).locator('#imp-pagina-siguiente').click();
-    await expect(importador(page).locator('#imp-paginas-estado')).toHaveText('Fichas 25–36 de 40 · página 3 de 4');
+    await expect(importador(page).locator('.importador-ficha')).toHaveCount(1);
+    await expect(ficha(page, 12).getByRole('textbox', { name: /^Modelo/ })).toHaveValue('PAGINA13 EDITADA P24');
+    // Guardar valida TODO el lote (también lo no montado): el primer error lleva a su ficha y su campo.
+    await irAFicha(page, /^Ficha 30 ·/);
     await importador(page).getByRole('button', { name: /^Guardar lote como oculto/ }).click();
-    await expect(importador(page).locator('#imp-paginas-estado')).toHaveText('Fichas 1–12 de 40 · página 1 de 4');
+    await expect(importador(page).locator('.importador-ficha')).toHaveAttribute('data-numero', '1');
     await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.importador-ficha')?.querySelector('h3')?.textContent || '')).toMatch(/^Ficha 1 ·/);
-    await expect(importador(page).locator('#imp-indice > summary')).toHaveText('Todas las fichas (40) · 40 con errores');
+    // «Más fichas»: la lista completa dice el total y cuántas tienen errores.
+    await importador(page).locator('#importador-fichas-mas').click();
+    await expect(importador(page).locator('#importador-fichas-lista .importador-fichas-lista-titulo')).toHaveText('Todas las fichas (40) · 40 con errores');
     await irAFicha(page, /^Ficha 38 ·/);
-    await expect(importador(page).locator('#imp-paginas-estado')).toHaveText('Fichas 37–40 de 40 · página 4 de 4');
-    await expect(importador(page).locator('.importador-ficha').filter({ has: page.getByRole('heading', { level: 3, name: /^Ficha 38 ·/ }) }).locator('.importador-errores')).toBeVisible();
+    await expect(importador(page).locator('.importador-ficha')).toHaveAttribute('data-numero', '38');
+    await expect(ficha(page, 37).locator('.importador-errores')).toBeVisible();
+
     expect([e.guardar, e.subir]).toEqual([0, 0]);
     expect(propios(problemas).filter((l) => !/stylesheet because its hash/.test(l))).toEqual([]);
   });

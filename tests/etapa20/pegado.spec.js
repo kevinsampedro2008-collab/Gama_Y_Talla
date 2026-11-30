@@ -8,7 +8,7 @@
  */
 import { test, expect } from '@playwright/test';
 import {
-  entorno, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, revisarDisposicion,
+totalFichas, entorno, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, revisarDisposicion,
   limpiar20, entrarAlPanel, abrirImportador, importador, ficha, fichas, color, radioPublico, pegarVarias, capturar,
   MENSAJE, PEGADO, REEBOK, NIKE, ON, NB, TELEFONO
 } from './ayudas20.js';
@@ -45,7 +45,7 @@ test('separa cuatro mensajes (Reebok, Nike, ON, New Balance) con saltos internos
 
   // Doble clic en «Crear 4 publicaciones»: no se duplica nada.
   await s.getByRole('button', { name: 'Crear 4 publicaciones' }).dblclick();
-  await expect(fichas(page)).toHaveCount(4);
+  await expect.poll(() => totalFichas(page)).toBe(4);
   await expect(importador(page).locator('#imp-pegado')).toHaveCount(0);
   const esperados = [['REEBOK', 'PRINCENSA P20', 'Unisex'], ['NIKE', '7 CAMARAS P20', 'Dama'], ['ON', 'CLOUD REMIX P20', ''], ['NEW BALANCE', '603 P20', 'Hombre']];
   for (const [i, [marca, modelo, publico]] of esperados.entries()) {
@@ -98,7 +98,7 @@ test('encabezados de WhatsApp: separa por mensaje, omite multimedia y señala la
   // Vuelve a unir y crea: 3 publicaciones (NIKE, ON con colores, NB).
   await fragmentos(s).nth(3).getByRole('button', { name: 'Unir la publicación 4 con la 3' }).click();
   await s.getByRole('button', { name: 'Crear 3 publicaciones' }).click();
-  await expect(fichas(page)).toHaveCount(3);
+  await expect.poll(() => totalFichas(page)).toBe(3);
   await expect(color(ficha(page, 1), 0).getByLabel(MENSAJE)).toHaveValue(`${ON}\nColores negro y blanco`);
   // El texto original (con encabezados) se conserva para revisar.
   await ficha(page, 1).locator('summary', { hasText: 'Ver el texto original pegado' }).click();
@@ -123,7 +123,7 @@ test('sin líneas en blanco: el corte respeta el cierre de contacto y marca lo d
   await expect(fragmentos(s).nth(0).locator('.importador-fragmento-texto')).toHaveText(REEBOK.replace('\n\n', '\n'));
   await s.getByRole('button', { name: 'Crear 3 publicaciones' }).click();
   // Se añaden DESPUÉS de la ficha existente, que conserva lo escrito a mano.
-  await expect(fichas(page)).toHaveCount(4);
+  await expect.poll(() => totalFichas(page)).toBe(4);
   await expect(f0.getByRole('textbox', { name: /^Modelo/ })).toHaveValue('SAMBA OG P20');
   await expect(radioPublico(f0, 'Hombre')).toBeChecked();
   await expect(ficha(page, 1).getByRole('textbox', { name: /^Modelo/ })).toHaveValue('PRINCENSA P20');
@@ -158,6 +158,6 @@ test('celular: una sola zona de desplazamiento, sin desbordes y controles tácti
   }).map((n) => n.id || n.className));
   expect(zonas).toEqual(['importador-cuerpo']);
   await s.getByRole('button', { name: 'Crear 4 publicaciones' }).click();
-  await expect(fichas(page)).toHaveCount(4);
+  await expect.poll(() => totalFichas(page)).toBe(4);
   expect(problemas).toEqual([]);
 });

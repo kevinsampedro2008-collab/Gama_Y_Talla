@@ -12,7 +12,7 @@
 import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import {
-  entorno, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, revisarDisposicion, vigilar, entrarAlPanel, abrirImportador, importador,
+totalFichas, entorno, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, revisarDisposicion, vigilar, entrarAlPanel, abrirImportador, importador,
   ficha, fichas, recargar, esperarGuardadoLocal, elegirCategoria, capturar, limpiar21, productos21, prepararPdfs21, catalogosSinteticos, crearPdf,
   seccionPdf, tarjetaPdf, abrirPdf, subirPdfs, verTodas, radioPublico, CAPTURAS21
 } from './ayudas21.js';
@@ -212,7 +212,7 @@ test.describe('importador: catálogo PDF', () => {
     expect(await productos21()).toEqual([]);
 
     await seccionPdf(page).getByRole('button', { name: /^Añadir al lote \(5 fichas\)/ }).click();
-    await expect(fichas(page)).toHaveCount(5);
+    await expect.poll(() => totalFichas(page)).toBe(5);
     // Doble clic o repetir: lo añadido no se vuelve a añadir.
     await expect(seccionPdf(page).getByRole('button', { name: /^Añadir al lote/ })).toHaveAttribute('aria-disabled', 'true');
     await expect(tarjetaPdf(page, 1)).toContainText('Añadida a la ficha 1');
@@ -302,7 +302,7 @@ test.describe('importador: catálogo PDF', () => {
     await expect(seccionPdf(page).locator('.importador-pdf-doc')).toHaveCount(2);
     // Añadir: con «Calcularlo después», el precio de venta queda por calcular (no se adopta el sugerido).
     await seccionPdf(page).getByRole('button', { name: /^Añadir al lote/ }).click();
-    await expect(fichas(page)).toHaveCount(7);
+    await expect.poll(() => totalFichas(page)).toBe(7);
     await expect(ficha(page, 0).getByLabel(/^Precio de venta/)).toHaveValue('');
     await expect(ficha(page, 0).getByLabel(/^Precio del proveedor/)).toHaveValue(''); // rechazada: no aporta coste
     await expect(ficha(page, 0).getByRole('button', { name: 'Usar el precio sugerido ($ 134.900)' })).toBeVisible();
@@ -315,7 +315,7 @@ test.describe('importador: catálogo PDF', () => {
     await recargar(page, problemas, browserName);
     await abrirImportador(page);
     await importador(page).getByRole('button', { name: /^Continuar el borrador/ }).click();
-    await expect(fichas(page)).toHaveCount(7);
+    await expect.poll(() => totalFichas(page)).toBe(7);
     await expect(ficha(page, 0).locator('.editor-foto')).toHaveCount(2);
     await expect(tarjetaPdf(page, 1)).toContainText('Añadida a la ficha 1');
     expect(await productos21()).toEqual([]);
@@ -323,7 +323,7 @@ test.describe('importador: catálogo PDF', () => {
     await seccionPdf(page).getByRole('button', { name: 'Cerrar la importación' }).click();
     await seccionPdf(page).locator('#imp-pdf-cerrar-confirmar').getByRole('button', { name: 'Cerrar la importación' }).click();
     await expect(seccionPdf(page)).toHaveCount(0);
-    await expect(fichas(page)).toHaveCount(7);
+    await expect.poll(() => totalFichas(page)).toBe(7);
     expect(problemas).toEqual([]);
   });
 

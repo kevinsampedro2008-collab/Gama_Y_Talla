@@ -16,6 +16,7 @@ import {
   PANEL, SITIO, entorno, servicio, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, configurarPanel, ingresar,
   limpiarRestosDePruebas, revisarDisposicion, borrarCatalogo, prepararFotos, objetosDe, borrarObjetos
 } from '../etapa16/ayudas-catalogo.js';
+import { seguirLasVistas, totalFichas } from '../etapa20/ayudas20.js'; // etapa 24: una ficha activa
 import { abrirDetalle } from '../etapa9/ayudas.js';
 import { elegirCategoria, campoCategoria } from '../etapa15/ayudas-panel.js'; // etapa 20: selector de categorías
 
@@ -62,13 +63,15 @@ test.afterEach(async () => { await limpiar18(); });
 
 // ---------------------------------------------------------------- ayudas
 const importador = (page) => page.locator('#importador');
-const ficha = (page, n) => importador(page).locator('.importador-ficha').nth(n);
+// Etapa 24: una ficha activa a la vez; la n-ésima (desde 0) por su número (seguirLasVistas la activa si hace falta).
+const ficha = (page, n) => importador(page).locator(`.importador-ficha[data-numero="${n + 1}"]`);
 const color = (fichaLoc, n) => fichaLoc.locator('.importador-color').nth(n);
 
 async function abrirPanel(page) {
   const problemas = [];
   page.on('pageerror', (e) => problemas.push(`EXCEPCIÓN: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problemas.push(m.text()); });
+  seguirLasVistas(page); // etapa 24: activa la ficha pedida (una ficha activa a la vez)
   await configurarPanel(page);
   await page.goto(PANEL);
   await ingresar(page, admin);
@@ -200,9 +203,9 @@ test('agrupa colores, fija el precio de venta, guarda oculto y la tienda mezcla 
   // Coincidencias en el lote: las fichas 2 y 3 proponen agruparse con la 1.
   await expect(ficha(page, 1).locator('.importador-coincidencia')).toContainText('Mismo modelo que la ficha 1');
   await ficha(page, 1).getByRole('button', { name: 'Agrupar como color de la ficha 1' }).click();
-  await expect(importador(page).locator('.importador-ficha')).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   await ficha(page, 1).getByRole('button', { name: 'Agrupar como color de la ficha 1' }).click();
-  await expect(importador(page).locator('.importador-ficha')).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   const f = ficha(page, 0);
   await expect(f.locator('.importador-color')).toHaveCount(3);
   await expect(color(f, 1).getByRole('textbox', { name: /^Color \(obligatorio\)/ })).toHaveValue('BLANCO CON AZUL');

@@ -6,7 +6,7 @@ import { test, expect } from '@playwright/test';
 import fs from 'node:fs';
 import path from 'node:path';
 import {
-  crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, crearZip, crearPdf, porPaginas, DIR24,
+totalFichas, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, crearZip, crearPdf, porPaginas, DIR24,
   seccion, publicacion, vista, verVista, casilla, anadir, pieChat, abrirChat, cargarChat, marcar, anadirAlLote, avanceChat, contarEscrituras, propios, capturar24, radioPublico, mensajesGuardados, seccionPdf
 } from './ayudas24.js';
 
@@ -128,7 +128,7 @@ test('periodo y remitentes: los días son los del mensaje, y lo que cruza la med
   await expect(anadir(page)).toHaveAttribute('aria-disabled', 'true');
   await anadir(page).click({ force: true });
   await expect(pieChat(page)).toContainText('Publicación 8: Decide qué hacer con lo que está fuera del periodo elegido.');
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   // Solo lo del periodo: la descripción, sin la foto del 23.
   await publicacion(page, 8).getByRole('button', { name: 'Usar solo lo del periodo' }).click();
   await expect(s.locator('#imp-chat-elegidas')).toContainText('Se añadirá 1 zapatilla con 1 color y 0 fotografías');
@@ -162,7 +162,7 @@ test('propuesta confirmada: varias vistas son UN color; doble clic y volver a a�
   await expect(seccion(page).locator('#imp-chat-elegidas')).toContainText('Se añadirá 1 zapatilla con 1 color y 2 fotografías');
   await anadir(page).dblclick();
   await expect(avanceChat(page)).toHaveCount(0, { timeout: 60000 });
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   const f = ficha(page, 0);
   await expect(f.getByRole('textbox', { name: /^Modelo/ })).toHaveValue('WINFLO P24');
   await expect(f.locator('.importador-color')).toHaveCount(1);
@@ -178,7 +178,7 @@ test('propuesta confirmada: varias vistas son UN color; doble clic y volver a a�
   // La misma exportación otra vez: se reconoce y no añade nada.
   await cargarChat(page, path.join(DIR24, 'vistas.zip'));
   await expect(pieChat(page)).toContainText('Es la misma exportación que estabas revisando');
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   const m = (await mensajesGuardados(page)).filter((x) => x.preparada.length);
   expect([m.length, m.every((x) => !x.confirmada.length)]).toEqual([3, true]);
   expect([e.subir, e.guardar]).toEqual([0, 0]);
@@ -210,7 +210,7 @@ test('una descripción para varios colores; foto con descripción que propone la
   await expect(publicacion(page, 12)).toContainText('Descripción sin fotografías');
   await expect(seccion(page).locator('#imp-chat-elegidas')).toContainText('Se añadirán 3 zapatillas con 4 colores y 4 fotografías');
   await anadirAlLote(page);
-  await expect(fichas(page)).toHaveCount(3);
+  await expect.poll(() => totalFichas(page)).toBe(3);
   const nike = ficha(page, 0);
   await expect(nike.locator('.importador-color')).toHaveCount(2);
   await expect(color(nike, 1).getByLabel(/^Tallas EU/)).toHaveValue('40; 41; 42');
@@ -225,7 +225,7 @@ test('una descripción para varios colores; foto con descripción que propone la
   await nike.getByRole('textbox', { name: /^Modelo/ }).fill('WINFLO CORREGIDO P24');
   await marcar(page, 1);
   await anadirAlLote(page);
-  await expect(fichas(page)).toHaveCount(4);
+  await expect.poll(() => totalFichas(page)).toBe(4);
   await expect(ficha(page, 0).getByRole('textbox', { name: /^Modelo/ })).toHaveValue('WINFLO CORREGIDO P24');
   await expect(color(ficha(page, 0), 1).getByLabel(/^Precio de venta/)).toHaveValue('180000');
   expect(propios(problemas)).toEqual([]);
@@ -247,7 +247,7 @@ test('mismo texto y misma marca no se funden: se decide color u otra foto por n�
   await publicacion(page, 6).getByLabel('Número de la publicación').fill('5');
   await expect(seccion(page).locator('#imp-chat-elegidas')).toContainText('Se añadirá 1 zapatilla con 2 colores y 2 fotografías');
   await anadirAlLote(page);
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   const f = ficha(page, 0);
   await expect(f.locator('.importador-color')).toHaveCount(2);
   await expect(f.getByLabel(/^Marca/)).toHaveValue('HUGO BOSS');
@@ -258,7 +258,7 @@ test('mismo texto y misma marca no se funden: se decide color u otra foto por n�
   await publicacion(page, 4).getByLabel('Número de la publicación').fill('5');
   await expect(seccion(page).locator('#imp-chat-elegidas')).toContainText('Se añadirán 0 zapatillas con 0 colores y 1 fotografía');
   await anadirAlLote(page);
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   await expect(f.locator('.importador-color')).toHaveCount(2);
   await expect(color(f, 0).locator('.editor-foto')).toHaveCount(2);
   await expect(color(f, 0).getByLabel(/^Precio del proveedor/)).toHaveValue('125000');
@@ -276,7 +276,7 @@ test('públicos distintos son zapatillas independientes; un rango 36–39 no dec
   for (const k of [1, 2, 3, 4]) await marcar(page, k);
   await expect(seccion(page).locator('#imp-chat-elegidas')).toContainText('2 se añaden sin todas sus fotos');
   await anadirAlLote(page);
-  await expect(fichas(page)).toHaveCount(4);
+  await expect.poll(() => totalFichas(page)).toBe(4);
   await expect(radioPublico(ficha(page, 0), 'Dama')).toBeChecked();
   await expect(radioPublico(ficha(page, 1), 'Hombre')).toBeChecked();
   await expect(ficha(page, 0)).toContainText('Se guardarán como zapatillas independientes');
@@ -463,7 +463,7 @@ test('detener y continuar: la ficha no se guarda sin sus fotos hasta completarla
   await expect(avanceChat(page)).toHaveCount(0, { timeout: 60000 });
   await expect(ficha(page, 0).locator('.editor-foto')).toHaveCount(8);
   await expect(color(ficha(page, 0), 0).locator('.importador-chat-nota')).toHaveCount(0);
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   expect(propios(problemas)).toEqual([]);
 });
 

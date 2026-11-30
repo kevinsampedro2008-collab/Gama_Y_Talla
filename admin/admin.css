@@ -523,14 +523,23 @@ button.talla:focus-visible { outline-offset: 5px; }
 .barra-acciones-controles { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e-2); }
 .barra-acciones-botones { display: grid; grid-template-columns: 1fr 1fr; gap: var(--e-2); }
 .barra-acciones [aria-expanded="true"] { box-shadow: inset 0 0 0 2px #fff; }
+/* Etapa 24: cabecera mínima de las acciones abiertas (solo en celular; en escritorio las acciones están siempre). */
+.barra-acciones-volver { display: none; align-items: center; justify-content: space-between; gap: var(--e-2) var(--e-3); min-width: 0; }
+.barra-acciones-volver-texto { min-width: 0; font-weight: 700; line-height: 1.3; overflow-wrap: anywhere; }
+.barra-acciones-volver .boton { flex: none; min-height: 2.75rem; }
 /* Celular: modelos y colores en una segunda línea; las seis acciones solo con «Cambiar estado». */
 @media (max-width: 767px) {
   .barra-acciones-detalle { display: block; color: rgb(255 255 255 / 0.78); font-size: 0.875rem; }
   .barra-acciones-sep { display: none; }
   .barra-acciones:not([data-panel="acciones"]) .barra-acciones-botones { display: none; }
-  .barra-acciones-botones { padding-top: var(--e-2); border-top: 1px solid rgb(255 255 255 / 0.2); }
   .barra-acciones-botones .boton { min-height: 3rem; }
+  /* Acciones abiertas: la barra cerrada (resumen, «Quitar selección», «Ver selección», «Cambiar estado») deja su
+     sitio a una cabecera mínima («N tallas seleccionadas» y «Volver») y las seis acciones en dos columnas. */
+  .barra-acciones[data-panel="acciones"] .barra-acciones-cabecera,
+  .barra-acciones[data-panel="acciones"] .barra-acciones-controles { display: none; }
+  .barra-acciones[data-panel="acciones"] .barra-acciones-volver { display: flex; }
 }
+
 /* «Ver selección»: modelo · color (código) y cada talla con su estado; lo demás en un plegable. */
 .seleccion-detalle {
   max-height: min(50dvh, 26rem);
@@ -2133,10 +2142,10 @@ li.importador-pdf-candidato { grid-template-columns: 4rem minmax(0, 1fr); }
    Rediseño (2) · vistas del importador, barra con menú y selector de colores
    ===================================================================== */
 /* Una vista a la vez: lo demás sigue en la página (oculto) y cuenta para validar, guardar y respaldar. */
-#importador[data-vista="importar"] #importador-cuerpo > :is(#imp-revisar-vacio, #imp-pegado, #imp-chat, #imp-pdf, #imp-lote-inicio, #imp-ajustes, #imp-reparto, #imp-fichas, #imp-fichas-zona, .importador-agregar, #imp-novedades),
-#importador[data-vista="revisar"] #importador-cuerpo > :is(#imp-entrada, #imp-lote-inicio, #imp-ajustes, #imp-reparto, #imp-fichas, #imp-fichas-zona, .importador-agregar, #imp-novedades),
+#importador[data-vista="importar"] #importador-cuerpo > :is(#imp-revisar-vacio, #imp-pegado, #imp-chat, #imp-pdf, #imp-lote-inicio, #imp-ajustes, #imp-sugerir, #imp-reparto, #imp-fichas, #imp-fichas-zona, .importador-agregar, #imp-novedades),
+#importador[data-vista="revisar"] #importador-cuerpo > :is(#imp-entrada, #imp-lote-inicio, #imp-ajustes, #imp-sugerir, #imp-reparto, #imp-fichas, #imp-fichas-zona, .importador-agregar, #imp-novedades),
 #importador[data-vista="lote"] #importador-cuerpo > :is(#imp-entrada, #imp-revisar-vacio, #imp-pegado, #imp-chat, #imp-pdf, #imp-novedades),
-#importador[data-vista="novedades"] #importador-cuerpo > :is(#imp-entrada, #imp-revisar-vacio, #imp-pegado, #imp-chat, #imp-pdf, #imp-lote-inicio, #imp-ajustes, #imp-reparto, #imp-fichas, #imp-fichas-zona, .importador-agregar) { display: none !important; }
+#importador[data-vista="novedades"] #importador-cuerpo > :is(#imp-entrada, #imp-revisar-vacio, #imp-pegado, #imp-chat, #imp-pdf, #imp-lote-inicio, #imp-ajustes, #imp-sugerir, #imp-reparto, #imp-fichas, #imp-fichas-zona, .importador-agregar) { display: none !important; }
 /* La barra de incorporación del chat solo ocupa sitio en «Revisar». */
 #importador[data-vista]:not([data-vista="revisar"]) #importador-chat-barra-hueco { display: none !important; }
 .importador-nav-boton[aria-current] { color: var(--tinta); border-bottom-color: var(--cobalto); }
@@ -2185,3 +2194,213 @@ li.importador-pdf-candidato { grid-template-columns: 4rem minmax(0, 1fr); }
 .importador-color-chip.es-revisar { box-shadow: inset 0 -4px 0 var(--estado-aviso); }
 .importador-color-chip.es-error { border-color: var(--error); box-shadow: inset 0 -4px 0 var(--error); }
 .importador-color-chip.es-inactiva { opacity: 0.6; }
+
+/* ---------------------------------------------------------------- Etapa 24: desplazamiento rápido
+   Barra vertical compacta (↑, ↓, ⋯) junto a la zona que se desplaza (importador y editor), siempre en un margen derecho
+   que la zona deja libre (también en celular, más estrecho): nunca tapa el contenido, tampoco a mitad del
+   desplazamiento, y no le quita altura (en 360 × 640 el contenido conserva más del 55 % de la pantalla). */
+.editor-formulario { position: relative; }
+.desplazar { position: absolute; z-index: 4; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
+.desplazar[hidden], .desplazar-mas[hidden] { display: none; }
+.desplazar-mas { display: flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.desplazar-boton {
+  display: inline-grid; place-items: center; min-width: 2.75rem; min-height: 2.75rem; padding: 0 var(--e-2);
+  border: 1px solid var(--linea-fuerte); border-radius: var(--r-control); background: rgb(255 255 255 / 0.95); color: var(--tinta);
+  font: inherit; font-size: 1.125rem; font-weight: 700; line-height: 1; cursor: pointer;
+  box-shadow: 0 6px 14px -8px rgb(20 20 20 / 0.45); transition: transform 120ms ease-out, background-color 160ms ease;
+}
+.desplazar-mas .desplazar-boton { font-size: 0.875rem; padding-inline: var(--e-3); white-space: nowrap; }
+.desplazar-boton:hover:not([aria-disabled="true"]) { background: var(--papel); }
+.desplazar-boton:active:not([aria-disabled="true"]) { transform: scale(0.97); }
+.desplazar-boton[aria-disabled="true"] { opacity: 0.4; cursor: default; box-shadow: none; }
+.desplazar-boton:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .desplazar-boton { transition: none; } }
+@media (min-width: 600px) {
+  .editor-cuerpo.con-desplazamiento { padding-right: calc(var(--margen) + 3.5rem); }
+}
+@media (max-width: 599px) {
+  .editor-cuerpo.con-desplazamiento { padding-right: calc(2.75rem + 12px); } /* botón de 44 px + 8 px de borde + 4 de aire */
+}
+/* Computador: la barra de desplazamiento del navegador, visible. */
+@media (min-width: 900px) and (pointer: fine) {
+  .editor-cuerpo { scrollbar-width: auto; scrollbar-gutter: stable; }
+}
+
+/* ---------------------------------------------------------------- Etapa 24: una ficha activa y navegación en el pie
+   En «Lote» (con más de una ficha), a la izquierda de «Guardar lote»: la ficha actual («Ficha N», destacada), SIEMPRE
+   la anterior y la siguiente que existan («‹ 8 · Ficha 9 · 10 ›») y «Más fichas» con la lista completa. Las demás fichas
+   se muestran con su número (44 px; el nombre accesible es el completo) y cuántas caben lo decide el ancho REAL de la
+   fila (consultas de contenedor), no el de la ventana. Lo imprescindible, con números de tres cifras, mide ≈ 253 px
+   con «Más» corto (celular) y ≈ 336 px con las etiquetas largas (desde 600 px); donde no cabe junto a «Guardar lote»
+   (menos de 480 px, y de 600 a 819 px), la navegación va en su propia fila, encima de los botones. El aviso del pie
+   pasa a su propia línea, encima. */
+.importador .editor-pie { position: relative; }
+.importador .editor-pie:has(> .importador-fichas-nav:not([hidden])) > .editor-mensajes { grid-column: 1 / -1; }
+.importador .editor-pie:has(> .importador-fichas-nav:not([hidden])) > .editor-mensajes:has(> .editor-resultado:empty) { display: none; }
+.importador .editor-pie > .importador-fichas-nav { grid-column: 1; min-width: 0; }
+.importador .editor-pie:has(> .importador-fichas-nav:not([hidden])) > .editor-botones { grid-column: 2; }
+.importador-fichas-nav { display: flex; align-items: center; min-width: 0; }
+.importador-fichas-nav[hidden] { display: none; }
+/* La fila (accesos + «Más») es el contenedor que se consulta; la lista completa queda fuera (se coloca respecto al pie). */
+.importador-fichas-fila { display: flex; align-items: center; gap: var(--e-1); flex: 1 1 auto; min-width: 0; container: fichas / inline-size; }
+/* Sin encogerse: si algo no cupiera, empujaría «Más» en lugar de quedar debajo de él. */
+.importador-fichas-accesos { display: flex; align-items: center; gap: var(--e-1); flex: none; }
+.importador-ficha-acceso { flex: none; min-width: 2.75rem; min-height: 2.75rem; justify-content: center; padding-inline: var(--e-3); white-space: nowrap; }
+.importador-ficha-acceso[aria-current="page"] { box-shadow: inset 0 0 0 2px var(--cobalto); }
+.importador-ficha-acceso.es-error:not([aria-current]) { border-color: var(--error); color: var(--error); }
+.importador-fichas-mas { flex: none; min-width: 2.75rem; min-height: 2.75rem; justify-content: center; padding-inline: var(--e-3); white-space: nowrap; }
+.importador-ficha-acceso:not([aria-current]) .importador-ficha-prefijo { display: none; }
+/* La anterior y la siguiente (las que existan) se ven siempre; las de más lejos, solo si caben (medido con números de
+   tres cifras: «‹ 199 · Ficha 200 · 201 ›»). */
+.importador-ficha-acceso:not([aria-current], .es-d1) { display: none; }
+@container fichas (min-width: 460px) { .importador-ficha-acceso.es-d2 { display: inline-flex; } }
+@container fichas (min-width: 580px) { .importador-ficha-acceso.es-d3 { display: inline-flex; } }
+@container fichas (min-width: 700px) { .importador-ficha-acceso.es-d4 { display: inline-flex; } }
+.importador-fichas-lista {
+  position: absolute; left: var(--margen); right: var(--margen); bottom: calc(100% + var(--e-1)); z-index: 6;
+  max-height: min(55dvh, 28rem); overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--e-3); border: 1px solid var(--linea-fuerte); border-radius: var(--radio-tarjeta); background: var(--superficie);
+  box-shadow: 0 16px 36px -16px rgb(20 20 20 / 0.45);
+}
+.importador-fichas-lista[hidden] { display: none; }
+.importador-fichas-lista-titulo { margin: 0 0 var(--e-2); font-weight: 700; }
+.importador-fichas-lista .importador-indice-lista { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.importador-fichas-lista .importador-indice-lista .boton { width: 100%; min-height: 2.75rem; justify-content: flex-start; text-align: left; white-space: normal; }
+.importador-fichas-lista .importador-indice-lista [aria-current="page"] { background: var(--cobalto-suave); }
+.importador-fichas-lista .es-error .boton { color: var(--error); }
+@media (max-width: 599px) {
+  .importador .editor-pie:has(> .importador-fichas-nav:not([hidden])) { column-gap: var(--e-1); }
+  .importador-ficha-acceso, .importador-fichas-mas { padding-inline: var(--e-2); }
+}
+@media (max-width: 479px), (min-width: 600px) and (max-width: 819px) {
+  .importador .editor-pie:has(> .importador-fichas-nav:not([hidden])) > .importador-fichas-nav,
+  .importador .editor-pie:has(> .importador-fichas-nav:not([hidden])) > .editor-botones { grid-column: 1 / -1; }
+}
+
+/* Colores: todos a la vista, uno debajo de otro. Cada tarjeta empieza por lo principal (foto, nombre, precio, tallas). */
+.importador-color-resumen { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: var(--e-3); align-items: center; padding: var(--e-2); border-radius: var(--r-control); background: var(--papel); }
+.importador-color-foto { display: grid; place-items: center; width: 5.5rem; aspect-ratio: 1; overflow: hidden; border-radius: var(--r-control); background: var(--superficie); border: 1px solid var(--linea); }
+.importador-color-foto img { width: 100%; height: 100%; object-fit: contain; }
+.importador-color-foto .importador-color-sinfoto { font-size: 0.8125rem; color: var(--tinta-2); text-align: center; padding: var(--e-1); }
+.importador-color-resumen-datos { display: grid; gap: 2px; min-width: 0; justify-items: start; }
+.importador-color-resumen-datos p { margin: 0; overflow-wrap: anywhere; }
+.importador-color-resumen-nombre { font-weight: 700; }
+.importador-color-resumen-nombre.es-vacio { color: var(--tinta-2); font-weight: 500; }
+.importador-color-resumen-precio { font-variant-numeric: tabular-nums; }
+.importador-color-resumen-tallas { font-size: 0.875rem; color: var(--tinta-2); }
+
+/* ---------------------------------------------------------------- etapa 24 · «Sugerir colores» del lote */
+details.importador-sugerir { display: block; }
+details.importador-sugerir[open] { display: grid; gap: var(--e-3); }
+.importador-sugerir p { margin: 0; }
+.importador-sugerir-alcance { display: grid; gap: var(--e-2); margin: 0; padding: 0; border: 0; min-width: 0; }
+.importador-sugerir-alcance legend { padding: 0; margin-bottom: var(--e-1); font-weight: 700; }
+.importador-sugerir-alcance .casilla { min-height: 2.75rem; align-items: center; }
+.importador-sugerir-fichas { display: grid; gap: 0; max-height: 15rem; overflow-y: auto; margin: 0; padding: var(--e-1) var(--e-2); list-style: none; border: 1px solid var(--linea); border-radius: var(--r-control); background: var(--superficie); overscroll-behavior: contain; }
+.importador-sugerir-fichas .casilla span { overflow-wrap: anywhere; }
+.importador-sugerir-botones { display: flex; flex-wrap: wrap; gap: var(--e-2); }
+.importador-sugerir-memoria { color: var(--tinta-2); }
+.importador-sugerir-barra { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-2) var(--e-3); }
+.importador-sugerir-barra progress { flex: 1 1 10rem; min-width: 0; height: 0.5rem; accent-color: var(--tinta); }
+.importador-sugerir-estado { flex: 1 1 100%; font-size: 0.875rem; color: var(--tinta-2); }
+.importador-sugerir-estado:empty { display: none; }
+.importador-sugerir-aviso { padding: var(--e-2) var(--e-3); border-radius: var(--r-control); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.importador-sugerir-aviso.es-ok { background: var(--estado-ok-suave); color: var(--estado-ok); }
+.importador-sugerir-aviso.es-aviso { background: var(--estado-aviso-suave); color: var(--estado-aviso); }
+.importador-sugerir-aviso:focus-visible { outline: 2px solid var(--foco); outline-offset: 2px; }
+.importador-sugerir-resultados { display: grid; gap: var(--e-4); }
+.importador-sugerir-resultados:empty { display: none; }
+.importador-sugerir-grupo { display: grid; gap: var(--e-2); }
+.importador-sugerir-grupo-cabecera { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--e-1) var(--e-3); }
+.importador-sugerir-grupo-cabecera h4 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.importador-sugerir-filas { display: grid; gap: var(--e-2); margin: 0; padding: 0; list-style: none; }
+.importador-sugerir-fila { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); gap: var(--e-3); align-items: start; padding: var(--e-2); border-radius: var(--r-control); background: var(--papel); }
+.importador-sugerir-fila .importador-color-foto { width: 4.5rem; }
+.importador-sugerir-fila.es-caduca { box-shadow: inset 3px 0 0 var(--estado-aviso); }
+.importador-sugerir-caduca { color: var(--estado-aviso); font-weight: 600; }
+.importador-sugerir-datos { display: grid; gap: var(--e-1); min-width: 0; }
+.importador-sugerir-cabeza { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-2); }
+.importador-sugerir-color { font-weight: 700; overflow-wrap: anywhere; }
+.importador-sugerir-fuente { font-size: 0.875rem; color: var(--tinta-2); }
+.importador-sugerir-editar { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--e-2) var(--e-3); align-items: end; }
+.importador-sugerir-elegir { min-height: 2.75rem; align-items: center; }
+.importador-sugerir-nombre { margin: 0; }
+.importador-sugerir-nombre input { width: 100%; }
+.importador-sugerir-tono { min-height: 2.75rem; align-items: center; gap: var(--e-2); }
+.importador-sugerir-muestra { flex: none; width: 1.25rem; height: 1.25rem; border-radius: 999px; border: 1px solid var(--linea-fuerte); }
+.importador-sugerir-acciones { display: flex; flex-wrap: wrap; gap: var(--e-2); justify-content: flex-end; }
+.importador-chip.es-sugerencia { background: var(--cobalto-suave); color: var(--cobalto-oscuro); }
+.importador-chip.es-confirmado { background: var(--estado-ok-suave); color: var(--estado-ok); }
+.importador-chip.es-pendiente, .importador-chip.es-analizando { background: var(--papel-2); color: var(--tinta-2); }
+@media (max-width: 599px) {
+  .importador-sugerir-fila { grid-template-columns: 3.5rem minmax(0, 1fr); }
+  .importador-sugerir-fila .importador-color-foto { width: 3.5rem; }
+  .importador-sugerir-editar { grid-template-columns: minmax(0, 1fr); }
+  .importador-sugerir-acciones > .boton { flex: 1 1 auto; }
+}
+
+/* =====================================================================
+   Etapa 24 · cabecera del importador recogida o ampliada
+   Ampliada (al abrir): título y «Cerrar»; las vistas; y debajo, en una fila, el estado del guardado con «Borradores» y
+   «Recoger» (esa fila ya medía 44 px por «Borradores»: el control no añade altura y el contenido de trabajo conserva su
+   espacio). Recogida: una franja con el título breve y la vista, el estado del guardado resumido (los errores, enteros),
+   «Cerrar» y «Ampliar». Lo oculto usa display: none (no se alcanza con Tab). Sin animar alturas: cambia de una vez y
+   solo gira la flecha.
+   ===================================================================== */
+.importador-cabecera-breve { display: none; }
+#importador .editor-titulos { grid-column: 1; grid-row: 1; }
+#importador .editor-cerrar { grid-column: 2; grid-row: 1; }
+#importador .importador-nav { grid-column: 1 / -1; grid-row: 2; }
+#importador .importador-local { grid-column: 1; grid-row: 3; align-self: center; }
+.importador-cabecera-alternar {
+  grid-column: 2; grid-row: 3; justify-self: end; align-self: center;
+  display: inline-flex; align-items: center; justify-content: center; gap: 0.5rem;
+  min-width: 2.75rem; min-height: 2.75rem; padding: 0 0.75rem;
+  border: 1px solid var(--linea); border-radius: 999px; background: var(--superficie); color: var(--tinta-2);
+  font: inherit; font-size: 0.8125rem; font-weight: 700; line-height: 1; cursor: pointer;
+  transition: color 160ms ease, background-color 160ms ease;
+}
+.importador-cabecera-alternar:hover { color: var(--tinta); background: var(--papel-2); }
+.importador-cabecera-alternar:active { transform: scale(0.97); }
+.importador-cabecera-flecha {
+  width: 0.5rem; height: 0.5rem; border: solid currentColor; border-width: 2px 2px 0 0;
+  transform: translateY(2px) rotate(-45deg); transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+/* Los errores del guardado nunca se recortan (tampoco en celular, donde el estado va en una línea). */
+.importador-local-estado:is(.es-error, .es-desconectado, .es-sin-almacen) { white-space: normal; overflow: visible; }
+
+#importador[data-cabecera="recogida"] .editor-cabecera {
+  grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 0 var(--e-2); padding-bottom: var(--e-1);
+}
+#importador[data-cabecera="recogida"] .editor-titulos { grid-column: 1; grid-row: 1; }
+/* El título completo sigue siendo el nombre del diálogo (para lectores de pantalla); a la vista, el breve. */
+#importador[data-cabecera="recogida"] .editor-titulo {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+#importador[data-cabecera="recogida"] .importador-cabecera-breve {
+  display: block; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+  font-size: 0.9375rem; font-weight: 800; line-height: 1.3; color: var(--tinta);
+}
+#importador[data-cabecera="recogida"] .importador-cabecera-app { font-weight: 600; color: var(--tinta-2); }
+#importador[data-cabecera="recogida"] .importador-local { grid-column: 1; grid-row: 2; min-width: 0; }
+#importador[data-cabecera="recogida"] .importador-local-largo,
+#importador[data-cabecera="recogida"] .importador-nav,
+#importador[data-cabecera="recogida"] .importador-local-acciones > :not([data-imp="exportar-actual"]) { display: none; }
+#importador[data-cabecera="recogida"] .importador-local-acciones:not(:has(> [data-imp="exportar-actual"])) { display: none; }
+#importador[data-cabecera="recogida"] .editor-cerrar { grid-column: 2; grid-row: 1 / span 2; }
+#importador[data-cabecera="recogida"] .importador-cabecera-alternar {
+  grid-column: 3; grid-row: 1 / span 2; justify-self: auto;
+}
+#importador[data-cabecera="recogida"] .importador-cabecera-flecha { transform: translateY(-2px) rotate(135deg); }
+/* En el celular más estrecho, solo la flecha (el nombre accesible sigue siendo «Recoger/Ampliar cabecera»). */
+@media (max-width: 399px) { .importador-cabecera-texto { display: none; } }
+@media (max-width: 599px) {
+  #importador[data-cabecera="recogida"] .importador-cabecera-texto { display: none; }
+}
+@media (max-width: 359px) {
+  #importador[data-cabecera="recogida"] .importador-cabecera-app { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .importador-cabecera-alternar, .importador-cabecera-flecha { transition: none; }
+  .importador-cabecera-alternar:active { transform: none; }
+}

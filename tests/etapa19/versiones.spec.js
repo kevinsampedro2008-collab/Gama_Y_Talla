@@ -17,6 +17,7 @@ import {
   PANEL, entorno, servicio, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, configurarPanel, ingresar,
   revisarDisposicion, borrarCatalogo, objetosDe, borrarObjetos
 } from '../etapa16/ayudas-catalogo.js';
+import { seguirLasVistas, totalFichas } from '../etapa20/ayudas20.js'; // etapa 24: una ficha activa
 import { elegirCategoria, campoCategoria } from '../etapa15/ayudas-panel.js'; // etapa 20: selector de categorías
 
 test.describe.configure({ mode: 'serial' });
@@ -84,7 +85,8 @@ test.afterEach(async () => { await limpiar(); });
 
 // ---------------------------------------------------------------- ayudas
 const importador = (page) => page.locator('#importador');
-const ficha = (page, n) => importador(page).locator('.importador-ficha').nth(n);
+// Etapa 24: una ficha activa a la vez; la n-ésima (desde 0) por su número (seguirLasVistas la activa si hace falta).
+const ficha = (page, n) => importador(page).locator(`.importador-ficha[data-numero="${n + 1}"]`);
 const color = (f, n) => f.locator('.importador-color').nth(n);
 const reparto = (page) => importador(page).locator('#imp-reparto');
 const radioPublico = (f, nombre) => f.getByRole('group', { name: /^Público en la tienda/ }).getByRole('radio', { name: nombre, exact: true });
@@ -106,6 +108,7 @@ async function abrirPanel(page, { enLote = true } = {}) {
   const problemas = [];
   page.on('pageerror', (e) => problemas.push(`EXCEPCIÓN: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problemas.push(m.text()); });
+  seguirLasVistas(page); // etapa 24: activa la ficha pedida (una ficha activa a la vez)
   await configurarPanel(page);
   await page.goto(PANEL);
   await ingresar(page, admin);
@@ -132,7 +135,8 @@ test('orden: ajustes plegables primero, después fotos por lote y las fichas; el
   // Etapa 20: delante va «Publicaciones del proveedor» (pegar varias y perfil); el orden de la 19 sigue igual.
   // Rediseño: las vistas siguen en este orden en la página (Importar, Revisar —sin nada, su aviso—, Lote); entre el inicio
   // y los ajustes, el comienzo de la vista «Lote» (su resumen).
-  expect(orden.slice(0, 7)).toEqual(['imp-entrada', 'imp-revisar-vacio', 'imp-lote-inicio', 'imp-ajustes', 'imp-reparto', 'imp-fichas', 'importador-agregar']);
+  // Etapa 24: «Sugerir colores» (plegable) va tras los ajustes.
+  expect(orden.slice(0, 8)).toEqual(['imp-entrada', 'imp-revisar-vacio', 'imp-lote-inicio', 'imp-ajustes', 'imp-sugerir', 'imp-reparto', 'imp-fichas', 'importador-agregar']);
 
   const ajustes = importador(page).locator('#imp-ajustes');
   await expect(ajustes).not.toHaveAttribute('open', '');
@@ -237,7 +241,7 @@ test('Nike 7 CAMARAS: Dama y Hombre independientes; precio elegido y conservado;
   await expect(f3.locator('.importador-coincidencia').first()).toContainText(`Mismo modelo que la ficha 1 (NIKE ${MODELO}), también para Dama. ¿Es otro color de la misma zapatilla?`);
   await expect(f3.locator('.importador-coincidencia.es-version')).toContainText('la ficha 2 es la versión para Hombre');
   await f3.getByRole('button', { name: 'Agrupar como color de la ficha 1' }).click();
-  await expect(importador(page).locator('.importador-ficha')).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   await expect(f1.locator('.importador-color')).toHaveCount(2);
   await expect(campoColor(color(f1, 1))).toHaveValue('NEGRO');
   await expect(color(f1, 1).getByLabel(/^Tallas EU/)).toHaveValue(T36_39);
@@ -255,13 +259,13 @@ test('Nike 7 CAMARAS: Dama y Hombre independientes; precio elegido y conservado;
   ]);
   // Separar el NEGRO en otra ficha durante la revisión: su destino lo sigue (ficha nueva, mismo color).
   await color(f1, 1).getByRole('button', { name: 'Separar en otra ficha' }).click();
-  await expect(importador(page).locator('.importador-ficha')).toHaveCount(3);
+  await expect.poll(() => totalFichas(page)).toBe(3);
   expect((await filas(page))[1]).toEqual(['v-b-negra.webp', `Ficha 2 · NIKE ${MODELO} · Dama · Color 1 · NEGRO`]);
   expect((await filas(page))[2]).toEqual(['v-c-gris.webp', `Ficha 3 · NIKE ${MODELO} · Hombre · Color 1 · GRIS`]);
   // Volver a agrupar el NEGRO con la ficha 1 (mismo público) desde «Agrupar con otra ficha».
   await ficha(page, 1).locator('.importador-mover summary').click();
   await ficha(page, 1).getByRole('button', { name: `Mover a la ficha 1 · NIKE ${MODELO} · Dama` }).click();
-  await expect(importador(page).locator('.importador-ficha')).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   expect((await filas(page))[1]).toEqual(['v-b-negra.webp', `Ficha 1 · NIKE ${MODELO} · Dama · Color 2 · NEGRO`]);
   await reparto(page).getByRole('button', { name: 'Asignar fotos', exact: true }).click();
   await expect(reparto(page).locator('.importador-reparto-item')).toHaveCount(0);

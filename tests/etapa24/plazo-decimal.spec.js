@@ -10,7 +10,7 @@ import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import { entorno, servicio } from '../etapa15/ayudas-panel.js';
 import {
-  crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, recargar,
+seguirLasVistas, totalFichas, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, recargar,
   verVista, cargarChat, marcar, anadirAlLote, contarEscrituras, propios, esperarGuardadoLocal, elegirCategoria, irAVista, capturar24, DIR24
 } from './ayudas24.js';
 
@@ -207,8 +207,10 @@ async function dosFichas(page) {
   await marcar(page, 2);
   await anadirAlLote(page);
   await irAVista(page, 'lote');
-  await expect(fichas(page)).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
+  seguirLasVistas(page); // etapa 24: con dos fichas, la que se usa pasa a ser la activa
   await completar(ficha(page, 0), 'GRIS');
+
   await completar(ficha(page, 1), 'NEGRO');
 }
 

@@ -329,6 +329,8 @@
       const n = $(`#${id}`);
       if (n) n.textContent = "";
     }
+    // Etapa 24: ningún temporizador de aviso sobrevive a la sesión.
+    cancelarTodosLosAvisos();
     for (const id of ["tablero-aviso", "resultado-accion", "historial-lista"]) {
       const n = $(`#${id}`);
       if (n) n.replaceChildren();
@@ -1040,14 +1042,15 @@
   // Tras una acción (aplicada, parcial, con error o con cambio concurrente): releer, repintar y volver
   // al lugar de trabajo. Si el modelo ya no aparece (p. ej. por el filtro), se explica en el resultado.
   async function volverAlLugar(accion) {
+    // El aviso de esta acción (si lo hay). Una recarga tardía no resucita un aviso ya retirado ni toca otro.
+    const caja = $("#resultado-accion");
+    const avisoDeLaAccion = caja && !caja.hidden ? caja.dataset.avisoId : "";
     const pintado = await cargarCatalogo({ conservarPosicion: true, ancla: accion.ancla });
     if (!pintado) return;
     const nota = restaurarAncla(accion.ancla, { enfocar: true });
-    if (nota) {
-      const caja = $("#resultado-accion");
-      caja.append(nodo("p", "resultado-nota", nota));
-      caja.hidden = false;
-    }
+    if (!nota) return;
+    if (avisoDeLaAccion && caja.dataset.avisoId === avisoDeLaAccion && !caja.hidden) caja.append(nodo("p", "resultado-nota", nota));
+    else $("#tablero-estado").textContent = nota;
   }
 
   // Cancelar el diálogo: la página no se mueve y el foco vuelve al botón que abrió la acción (o, en
@@ -1204,7 +1207,11 @@
     const antes = panelBarra;
     panelBarra = "";
     pintarPanelesBarra();
-    if (enfocar && antes) $(antes === "seleccion" ? "#boton-ver-seleccion" : "#boton-cambiar-estado")?.focus({ preventScroll: true });
+    if (!enfocar || !antes) return;
+    // El foco vuelve a un control VISIBLE (en escritorio «Cambiar estado» no se muestra).
+    const visible = (b) => b && b.getClientRects().length > 0 && !b.disabled;
+    const objetivo = [antes === "seleccion" ? "#boton-ver-seleccion" : "#boton-cambiar-estado", "#boton-ver-seleccion", "#barra-acciones [data-accion=\"deseleccionar\"]"].map((s) => $(s)).find(visible);
+    objetivo?.focus({ preventScroll: true });
   }
   function pintarPanelesBarra() {
     const barra = $("#barra-acciones");
@@ -1280,6 +1287,9 @@
     const detalle = nodo("span", "barra-acciones-detalle");
     detalle.append(nodo("span", "barra-acciones-sep", " · "), `${plural(modelos, "modelo", "modelos")} · ${plural(colores, "color", "colores")}${fuera ? ` · ${fuera} fuera de la vista` : ""}`);
     resumen.replaceChildren(nodo("strong", "barra-acciones-total", plural(total, "talla seleccionada", "tallas seleccionadas")), detalle);
+    // Etapa 24: la cabecera mínima de las acciones abiertas (celular).
+    const resumenAcciones = $("#acciones-resumen");
+    if (resumenAcciones) resumenAcciones.textContent = plural(total, "talla seleccionada", "tallas seleccionadas");
     barra.querySelectorAll("button").forEach((b) => { b.disabled = ocupado || verificacionPendiente; });
     barra.hidden = false;
     document.body.classList.add("con-seleccion");
@@ -1364,6 +1374,8 @@
     cerrar.dataset.productoId = productoId;
     fila.append(cerrar);
     caja.append(fila);
+    // Etapa 24: identidad del aviso (su temporizador solo puede cerrar ESTE aviso).
+    if (a.id) caja.dataset.avisoId = a.id;
     return caja;
   }
 
@@ -1414,29 +1426,51 @@
   /* Cierra una operación con su aviso. «recargar»: se vuelve a leer el catálogo conservando la posición (el
      estado cambió o puede haber cambiado); si no, solo se pone el aviso en la tarjeta (la página no se mueve). */
   async function terminarEstado(productoId, aviso, { recargar = false, ancla = null, anuncio = null } = {}) {
+    // Etapa 24: cada aviso con su identidad; los informativos (éxito, sin acciones pendientes) se retiran solos
+    // cuando la acción terminó (también la recarga del catálogo).
+    aviso.id = nuevoIdAviso();
+    const temporal = aviso.tipo === "ok" && !(aviso.acciones || []).length;
+    const anterior = avisosProducto.get(productoId);
+    if (anterior?.id) cancelarCierreAviso(anterior.id);
     avisosProducto.set(productoId, aviso);
     anunciarProducto(anuncio || aviso.texto);
     if (!recargar) {
       ponerBotonEstado(productoId);
       pintarAvisoEn(productoId);
+      if (temporal) programarCierreAviso(aviso.id, () => retirarAvisoProducto(productoId, aviso.id));
       return;
     }
     const pintado = await cargarCatalogo({ conservarPosicion: true, ancla });
     if (!pintado) return;
     const nota = restaurarAncla(ancla, { enfocar: true });
-    if (tarjetaEnLista(productoId)) return;
+    if (tarjetaEnLista(productoId)) {
+      if (temporal && avisosProducto.get(productoId)?.id === aviso.id) programarCierreAviso(aviso.id, () => retirarAvisoProducto(productoId, aviso.id));
+      return;
+    }
+    // Si mientras se releía el catálogo ese aviso se cerró o se sustituyó, no se traslada (no reaparece).
+    if (avisosProducto.get(productoId)?.id !== aviso.id) return;
     // El modelo ya no aparece (filtro o búsqueda): se explica en el más cercano, que es donde queda el foco.
     avisosProducto.delete(productoId);
     const texto = `${aviso.texto}${nota ? ` ${nota}` : ""}`;
     const vecino = vecinoEnLista(ancla.orden, productoId);
     const vecinoId = vecino?.dataset.productoId;
     if (vecinoId) {
-      avisosProducto.set(vecinoId, { ...aviso, texto, acciones: [] });
+      const delVecino = { ...aviso, texto, acciones: [], id: nuevoIdAviso() };
+      const previo = avisosProducto.get(vecinoId);
+      if (previo?.id) cancelarCierreAviso(previo.id);
+      avisosProducto.set(vecinoId, delVecino);
       pintarAvisoEn(vecinoId);
+      if (temporal) programarCierreAviso(delVecino.id, () => retirarAvisoProducto(vecinoId, delVecino.id));
     } else {
       $("#tablero-estado").textContent = texto;
     }
     anunciarProducto(texto);
+  }
+  // Retira el aviso de un modelo solo si sigue siendo ESE aviso (un temporizador antiguo no cierra uno nuevo).
+  function retirarAvisoProducto(productoId, id) {
+    if (avisosProducto.get(productoId)?.id !== id) return;
+    avisosProducto.delete(productoId);
+    pintarAvisoEn(productoId);
   }
 
   async function ejecutarEstado(productoId, modo = "nuevo") {
@@ -2016,7 +2050,8 @@
         const otraVez = await comprobarAcceso();
         if (!(await aplicarAcceso(otraVez))) return;
       }
-      anunciarResultado(resumenResultados(accion, resultados));
+      // El aviso informativo empieza a contar cuando la acción terminó (después de releer el catálogo).
+      const avisoId = anunciarResultado({ ...resumenResultados(accion, resultados), diferir: true });
       // Selección después de la acción: con un resultado no confirmado no queda nada preparado para
       // repetir (hay que comprobar y volver a elegir). Si no, quedan seleccionadas SOLO las tallas que
       // no se aplicaron (para corregir y reintentar); las ya aplicadas nunca se repiten.
@@ -2024,6 +2059,7 @@
       marcarOcupado(false);
       if (!verificacionPendiente) {
         await volverAlLugar(accion);
+        iniciarCierreResultado(avisoId);
       } else {
         // No se pintan los estados anteriores como si siguieran vigentes.
         seleccion = new Set();
@@ -2101,8 +2137,15 @@
     return `Estado actual: ${datos.join(" · ")}. ${cambio}`;
   }
 
-  function anunciarResultado({ titulo, texto = "", lineas = [], tipo = "ok" }) {
+  /* Etapa 24: «temporal» (por omisión, los de éxito o sin cambios): se retira solo a los CIERRE_AVISO_MS de terminar
+     la acción. «diferir»: quien lo anuncia avisa con iniciarCierreResultado cuando la acción terminó. Devuelve la
+     identidad del aviso. Los errores, los parciales y lo no confirmado (tipo «aviso») no se cierran solos. */
+  function anunciarResultado({ titulo, texto = "", lineas = [], tipo = "ok", temporal = tipo === "ok", diferir = false }) {
     const caja = $("#resultado-accion");
+    if (caja.dataset.avisoId) cancelarCierreAviso(caja.dataset.avisoId);
+    const id = nuevoIdAviso();
+    caja.dataset.avisoId = id;
+    caja.dataset.temporal = temporal ? "1" : "";
     caja.className = `resultado-accion es-${tipo}`;
     const cerrar = nodo("button", "boton boton-texto boton-compacto resultado-cerrar", "Cerrar aviso");
     cerrar.type = "button";
@@ -2126,7 +2169,128 @@
     }
     caja.replaceChildren(...partes);
     caja.hidden = false;
+    if (temporal && !diferir) iniciarCierreResultado(id);
+    return id;
   }
+  // Empieza la cuenta del aviso de resultado si sigue siendo ESE aviso, temporal y a la vista.
+  function iniciarCierreResultado(id) {
+    const caja = $("#resultado-accion");
+    if (!id || !caja || caja.hidden || caja.dataset.avisoId !== id || caja.dataset.temporal !== "1") return;
+    programarCierreAviso(id, () => retirarResultado(id));
+  }
+  // Retira el aviso de resultado (solo su presentación: no toca la selección, el historial ni repite nada).
+  function retirarResultado(id = null) {
+    const caja = $("#resultado-accion");
+    if (!caja || (id !== null && caja.dataset.avisoId !== id)) return;
+    if (caja.dataset.avisoId) cancelarCierreAviso(caja.dataset.avisoId);
+    const conFoco = caja.contains(document.activeElement);
+    caja.hidden = true;
+    caja.replaceChildren();
+    delete caja.dataset.avisoId;
+    // El foco no se pierde: pasa a un control visible de la barra o al catálogo.
+    if (conFoco) {
+      const visible = (b) => b && b.getClientRects().length > 0 && !b.disabled;
+      const objetivo = ["#boton-cambiar-estado", "#boton-ver-seleccion", "#boton-actualizar"].map((s) => $(s)).find(visible);
+      objetivo?.focus({ preventScroll: true });
+    }
+  }
+
+  // ------------------------------------------------------------------ avisos temporales (etapa 24)
+  /* Los avisos informativos se retiran solos. Cada aviso tiene su identidad (data-aviso-id) y su temporizador; al
+     vencer, quien lo cierra comprueba que sigue siendo ESE aviso (un temporizador antiguo no cierra uno nuevo). La
+     cuenta se detiene mientras el aviso tiene el foco, el puntero encima o un detalle abierto, y mientras la pestaña
+     está oculta; al terminar, vuelve a empezar. Se cancela al sustituirlo, cerrarlo a mano o terminar la sesión. */
+  const CIERRE_AVISO_MS = 5000;
+  let avisoSiguiente = 0;
+  const avisosTemporales = new Map(); // id → { temporizador, alCerrar }
+  const nuevoIdAviso = () => String((avisoSiguiente += 1));
+  function avisoEnPantalla(id) { return document.querySelector(`[data-aviso-id="${id}"]`); }
+  /* Qué cuenta como «en uso»: solo la interacción REAL, no el estado que el navegador deja atrás.
+     - Puntero: solo un ratón o lápiz que se MOVIÓ hasta el aviso. No vale `:hover` (queda pegado tras tocar en
+       pantallas táctiles y se activa sin moverse cuando el aviso aparece o se desplaza bajo un puntero quieto).
+     - Foco: solo si llegó con el teclado. Tocar o hacer clic en «Ver detalle por talla» deja el foco en el resumen;
+       ese foco residual no detiene la cuenta, pero quien recorre el aviso con Tab sí puede leerlo con calma.
+     - Un detalle abierto y la pestaña oculta. */
+  let punteroEnAviso = null;   // data-aviso-id al que un ratón o lápiz llegó moviéndose
+  let ultimoPuntero = null;    // última posición real { x, y } (los eventos por cambios de diseño la repiten)
+  let entradaTeclado = false;  // la última interacción fue de teclado (no puntero ni toque)
+  function avisoEnUso(el) {
+    if (!el) return false;
+    if (document.visibilityState === "hidden") return true;
+    // (Si el teclado sacó el foco de la página —p. ej., a la barra del navegador—, activeElement sigue apuntando
+    // dentro del aviso, pero ya no se está leyendo: document.hasFocus() lo distingue.)
+    if (entradaTeclado && document.hasFocus() && el.contains(document.activeElement)) return true;
+    if (punteroEnAviso && punteroEnAviso === el.dataset.avisoId) return true;
+    return Boolean(el.querySelector("details[open]"));
+  }
+  const avisoDe = (n) => (n instanceof Element ? n.closest("[data-aviso-id]")?.dataset.avisoId || null : null);
+  function anotarPunteroEnAviso(id) {
+    if (id === punteroEnAviso) return;
+    punteroEnAviso = id;
+    revisarAvisosTemporales();
+  }
+  function anotarEntrada(teclado) {
+    if (teclado === entradaTeclado) return;
+    entradaTeclado = teclado;
+    revisarAvisosTemporales();
+  }
+  function escucharUsoDeAvisos() {
+    // Movimiento real de ratón o lápiz: anota el aviso en el que está (o ninguno).
+    document.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
+      if (ultimoPuntero && ultimoPuntero.x === e.clientX && ultimoPuntero.y === e.clientY) return;
+      ultimoPuntero = { x: e.clientX, y: e.clientY };
+      anotarPunteroEnAviso(avisoDe(e.target));
+    }, { capture: true, passive: true });
+    // Cambios por diseño (el aviso aparece, se mueve o se repinta bajo un puntero quieto): pueden QUITAR el uso, nunca darlo.
+    document.addEventListener("pointerover", (e) => {
+      if (punteroEnAviso && avisoDe(e.target) !== punteroEnAviso) anotarPunteroEnAviso(null);
+    }, true);
+    document.addEventListener("pointerout", (e) => { if (!e.relatedTarget) anotarPunteroEnAviso(null); }, true);
+    // Tocar no deja «puntero encima»; cualquier pulsación (toque, clic) cambia la entrada a puntero.
+    document.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch") { ultimoPuntero = null; anotarPunteroEnAviso(null); }
+      anotarEntrada(false);
+    }, true);
+    document.addEventListener("keydown", (e) => { if (!e.isComposing) anotarEntrada(true); }, true);
+    // Foco, detalle y pestaña.
+    for (const tipoEvento of ["focusin", "focusout", "visibilitychange"]) {
+      document.addEventListener(tipoEvento, () => setTimeout(revisarAvisosTemporales, 0), true);
+    }
+    for (const tipoEvento of ["blur", "focus"]) window.addEventListener(tipoEvento, () => setTimeout(revisarAvisosTemporales, 0));
+    document.addEventListener("toggle", () => revisarAvisosTemporales(), true); // «toggle» no burbujea: en captura
+  }
+  function programarCierreAviso(id, alCerrar) {
+    cancelarCierreAviso(id);
+    avisosTemporales.set(id, { temporizador: 0, alCerrar });
+    revisarCierreAviso(id);
+  }
+  function revisarCierreAviso(id) {
+    const t = avisosTemporales.get(id);
+    if (!t) return;
+    if (avisoEnUso(avisoEnPantalla(id))) {
+      // En uso: no cuenta. Al terminar la interacción vuelve a empezar desde el principio.
+      if (t.temporizador) { clearTimeout(t.temporizador); t.temporizador = 0; }
+      return;
+    }
+    if (!t.temporizador) t.temporizador = setTimeout(() => cumplirCierreAviso(id), CIERRE_AVISO_MS);
+  }
+  function cumplirCierreAviso(id) {
+    const t = avisosTemporales.get(id);
+    if (!t) return;
+    t.temporizador = 0;
+    // Por si cambió justo ahora (foco, puntero, detalle): se vuelve a mirar antes de cerrar.
+    if (avisoEnUso(avisoEnPantalla(id))) return;
+    avisosTemporales.delete(id);
+    t.alCerrar();
+  }
+  function cancelarCierreAviso(id) {
+    const t = avisosTemporales.get(id);
+    if (t?.temporizador) clearTimeout(t.temporizador);
+    avisosTemporales.delete(id);
+  }
+  function cancelarTodosLosAvisos() { for (const id of [...avisosTemporales.keys()]) cancelarCierreAviso(id); }
+  function revisarAvisosTemporales() { for (const id of [...avisosTemporales.keys()]) revisarCierreAviso(id); }
 
   // ------------------------------------------------------------------ historial
   /* Etapa 17: zapatillas, colores y tallas (lo que ya registra public.historial por disparador).
@@ -2567,6 +2731,8 @@
       else if (accion === "estado-reintentar") { const b = e.target.closest("[data-accion]"); if (!b.disabled) ejecutarEstado(b.dataset.productoId, "reintentar"); }
       else if (accion === "cerrar-aviso-producto") {
         const id = e.target.closest("[data-accion]").dataset.productoId;
+        const previo = avisosProducto.get(id);
+        if (previo?.id) cancelarCierreAviso(previo.id);
         avisosProducto.delete(id);
         pintarAvisoEn(id);
         tarjetaEnLista(id)?.querySelector('[data-accion="estado-producto"]:not(:disabled)')?.focus({ preventScroll: true });
@@ -2576,9 +2742,10 @@
       else if (accion === "seleccionar-visibles") seleccionarVisibles();
       else if (accion === "ver-seleccion") { if (!ocupado) abrirPanelBarra("seleccion"); }
       else if (accion === "cambiar-estado") { if (!ocupado) abrirPanelBarra("acciones"); }
+      else if (accion === "cerrar-acciones") cerrarPanelBarra({ enfocar: true });
       else if (accion === "ir-al-color") irAlColor(e.target.closest("[data-variante-id]").dataset.varianteId);
       else if (accion === "cancelar-dialogo") cerrarDialogo();
-      else if (accion === "cerrar-resultado") { const caja = $("#resultado-accion"); caja.hidden = true; caja.replaceChildren(); }
+      else if (accion === "cerrar-resultado") retirarResultado();
       else if (accion === "nuevo-producto") { if (!ocupado) abrirEditor(null, e.target.closest("[data-accion]")); }
       else if (accion === "importar-whatsapp") {
         if (ocupado) return;
@@ -2588,8 +2755,12 @@
       }
       else if (accion === "editar-producto") { const b = e.target.closest("[data-producto-id]"); if (!ocupado) abrirEditor(b.dataset.productoId, b); }
     });
+    // Etapa 24: la cuenta de los avisos temporales se detiene con la interacción real (teclado dentro, ratón que se
+    // movió hasta el aviso), un detalle abierto o la pestaña oculta. Ver escucharUsoDeAvisos.
+    escucharUsoDeAvisos();
     // Etapa 19: teclado del menú por modelo y de los plegables de la barra.
     document.addEventListener("keydown", (e) => {
+
       const boton = e.target.closest?.("#lista-productos [data-menu-tallas]");
       if (boton && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
         e.preventDefault();

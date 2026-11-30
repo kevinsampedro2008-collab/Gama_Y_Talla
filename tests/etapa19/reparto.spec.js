@@ -16,6 +16,7 @@ import {
   PANEL, entorno, servicio, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, configurarPanel, ingresar,
   revisarDisposicion, borrarCatalogo, prepararFotos, objetosDe, borrarObjetos
 } from '../etapa16/ayudas-catalogo.js';
+import { seguirLasVistas, totalFichas } from '../etapa20/ayudas20.js'; // etapa 24: una ficha activa
 import { elegirCategoria, campoCategoria } from '../etapa15/ayudas-panel.js'; // etapa 20: selector de categorías
 
 test.describe.configure({ mode: 'serial' });
@@ -94,7 +95,8 @@ test.afterEach(async () => { await limpiar19(); });
 
 // ---------------------------------------------------------------- ayudas
 const importador = (page) => page.locator('#importador');
-const ficha = (page, n) => importador(page).locator('.importador-ficha').nth(n);
+// Etapa 24: una ficha activa a la vez; la n-ésima (desde 0) por su número (seguirLasVistas la activa si hace falta).
+const ficha = (page, n) => importador(page).locator(`.importador-ficha[data-numero="${n + 1}"]`);
 const color = (f, n) => f.locator('.importador-color').nth(n);
 const reparto = (page) => importador(page).locator('#imp-reparto');
 const items = (page) => reparto(page).locator('.importador-reparto-item');
@@ -117,6 +119,7 @@ async function abrirPanel(page) {
   const problemas = [];
   page.on('pageerror', (e) => problemas.push(`EXCEPCIÓN: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) problemas.push(m.text()); });
+  seguirLasVistas(page); // etapa 24: activa la ficha pedida (una ficha activa a la vez)
   await configurarPanel(page);
   await page.goto(PANEL);
   await ingresar(page, admin);
@@ -253,7 +256,7 @@ test('reparto: orden de fichas y colores, salta la foto manual, agrupar durante 
 
   // Agrupar durante la revisión: los destinos siguen al mismo color (identificador estable).
   await ficha(page, 1).getByRole('button', { name: 'Agrupar como color de la ficha 1' }).click();
-  await expect(importador(page).locator('.importador-ficha')).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   expect(await filas(page)).toEqual([
     ['c-azul.webp', 'Ficha 1 · NEW BALANCE REPARTO A P19 · Hombre · Color 2 · BLANCO'],
     ['a-roja.webp', 'Ficha 2 · NEW BALANCE REPARTO B P19 · Dama · Color 1 · GRIS'],

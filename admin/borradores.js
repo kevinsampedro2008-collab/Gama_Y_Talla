@@ -36,12 +36,16 @@
  *  - «modelos»: nombres que un proveedor usa para el MISMO modelo («NIKE RETRO 1» = «NIKE JORDAN RETRO 1»), con el
  *    nombre principal elegido. Por proyecto, usuario y proveedor estable; nunca con el Perfil general. Solo texto.
  *  - Es aparte de las asociaciones de la etapa 23: reconocer un nombre de modelo NO identifica un color del inventario.
+ *
+ * Etapa 24 · Nombres de color confirmados (versión 5 de la base; se AÑADE «colores»)
+ *  - «colores»: el nombre que se confirmó en «Sugerir colores» para EXACTAMENTE una foto (su huella SHA-256), por
+ *    proyecto, usuario y proveedor estable. Solo texto (nombre y tono): nunca la foto. Ver sugerir-colores.js.
  */
 (() => {
   "use strict";
 
   const BASE = "gama-talla-panel";
-  const VERSION_BASE = 4; // 2 (etapa 23): se AÑADEN proveedores, asociaciones e historial; 3 (etapa 24): mensajes; 4: modelos
+  const VERSION_BASE = 5; // 2 (etapa 23): se AÑADEN proveedores, asociaciones e historial; 3 (etapa 24): mensajes; 4: modelos; 5: colores
   const HISTORIAL_POR_COLOR = 20; // registros que se conservan de cada color y proveedor
   const FORMATO = "gama-talla/borrador-importador";
   const VERSION = 1;
@@ -77,7 +81,7 @@
         if (!db.objectStoreNames.contains("perfiles")) db.createObjectStore("perfiles", { keyPath: "clave" }).createIndex("ambito", "ambito");
         if (!db.objectStoreNames.contains("borradores")) db.createObjectStore("borradores", { keyPath: "clave" }).createIndex("ambito", "ambito");
         if (!db.objectStoreNames.contains("fotos")) db.createObjectStore("fotos", { keyPath: "clave" }).createIndex("borrador", "borrador");
-        for (const nombre of [...MEMORIA, "mensajes", "modelos"]) {
+        for (const nombre of [...MEMORIA, "mensajes", "modelos", "colores"]) {
           if (!db.objectStoreNames.contains(nombre)) db.createObjectStore(nombre, { keyPath: "clave" }).createIndex("ambito", "ambito");
         }
       };
@@ -291,6 +295,63 @@
     });
   }
 
+  // ------------------------------------------------------------------ nombres de color confirmados (etapa 24)
+  async function leerColores(ambito) {
+    return transaccion(["colores"], "readonly", async (tx) => (await pedir(tx.objectStore("colores").index("ambito").getAll(IDBKeyRange.only(ambito)))).map((f) => f.dato));
+  }
+  /* Añadir (importar una memoria), en UNA transacción: solo se añaden los registros que no estaban; nada se borra ni se
+     sustituye, y dos nombres distintos para la misma foto quedan como un conflicto visible. Devuelve los añadidos.
+     (Para SUSTITUIR los nombres de una foto está confirmarColores, que antes comprueba lo vigente.) */
+  async function guardarColores(ambito, { poner = [] } = {}) {
+    return transaccion(["colores"], "readwrite", async (tx) => {
+      const almacen = tx.objectStore("colores");
+      let nuevos = 0;
+      for (const r of poner) {
+        const clave = claveDe(ambito, r.id);
+        if (await pedir(almacen.get(clave))) continue;
+        almacen.put({ clave, ambito, dato: JSON.parse(JSON.stringify(r)) });
+        nuevos += 1;
+      }
+      return nuevos;
+    });
+  }
+  /* Confirmar un nombre (el asistente «Sugerir colores»): sustituye los nombres recordados de una foto y proveedor SOLO
+     si siguen siendo los que se revisaron. cambios: [{ grupo, poner: registro, esperado: [ids vistos al revisar] }].
+     Comprobación y escritura van en la MISMA transacción de escritura (IndexedDB las ejecuta de una en una), así que
+     otra pestaña no puede colar una decisión entre las dos. Un grupo (un color con varias fotos) se escribe entero o
+     nada: si una de sus fotos ya no está como se revisó, el grupo entero es un conflicto y no se toca.
+     Devuelve { guardados: [grupos escritos], conflictos: [{ grupo, exacta, actuales: [registros vigentes] }] }. */
+  async function confirmarColores(ambito, { cambios = [] } = {}) {
+    return transaccion(["colores"], "readwrite", async (tx) => {
+      const almacen = tx.objectStore("colores");
+      const vigentes = [];
+      for (const c of cambios) {
+        const prefijo = claveDe(ambito, `${c.poner.proveedor}|${c.poner.exacta}|`);
+        const filas = await pedir(almacen.getAll(IDBKeyRange.bound(prefijo, `${prefijo}${String.fromCharCode(0xffff)}`)));
+        vigentes.push(filas);
+      }
+      const conflictos = [];
+      const mal = new Set();
+      cambios.forEach((c, i) => {
+        const ahora = vigentes[i].map((f) => f.dato.id).sort();
+        const antes = [...new Set(c.esperado || [])].sort();
+        if (ahora.length !== antes.length || ahora.some((id, k) => id !== antes[k])) {
+          mal.add(c.grupo);
+          conflictos.push({ grupo: c.grupo, exacta: c.poner.exacta, actuales: vigentes[i].map((f) => f.dato) });
+        }
+      });
+      const guardados = new Set();
+      cambios.forEach((c, i) => {
+        if (mal.has(c.grupo)) return;
+        const clave = claveDe(ambito, c.poner.id);
+        for (const f of vigentes[i]) if (f.clave !== clave) almacen.delete(f.clave);
+        almacen.put({ clave, ambito, dato: JSON.parse(JSON.stringify(c.poner)) });
+        guardados.add(c.grupo);
+      });
+      return { guardados: [...guardados], conflictos };
+    });
+  }
+
   // Estimación del navegador (no es una cuota fija: cada navegador decide). null si no la da.
   async function estimar() {
     try {
@@ -424,7 +485,7 @@
     disponible, abrirBase, fallo: () => fallo,
     listarPerfiles, guardarPerfil, eliminarPerfil,
     listarBorradores, guardarBorrador, leerBorrador, reclamar, eliminarBorrador, existe, estimar,
-    leerMemoria, guardarMemoria, leerMensajes, guardarMensajes, leerModelos, guardarModelos,
+    leerMemoria, guardarMemoria, leerMensajes, guardarMensajes, leerModelos, guardarModelos, leerColores, guardarColores, confirmarColores,
     empaquetar, leerRespaldo, importar, escuchar, avisar, BYTES_PDF_MAX,
     ErrorCuota, ErrorConflicto, ErrorRespaldo, FORMATO, VERSION, UUID, esCuota
   });

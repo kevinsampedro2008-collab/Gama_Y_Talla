@@ -533,7 +533,7 @@
     for (const v of ed.variantes) lista.append(pintarVariante(v));
     const agregar = boton("Agregar color", "agregar-color");
     agregar.id = "ed-agregar-color";
-    colores.append(hc, nota, pintarSelectorVariantes(), lista, agregar);
+    colores.append(hc, nota, lista, agregar);
 
     /* Rediseño: el orden del trabajo (datos generales, colores, publicación y duración) y, en escritorio, un resumen de
        la zapatilla al lado (en celular no se muestra: una columna, el elemento activo primero). */
@@ -582,18 +582,14 @@
     resumenProgramado = setTimeout(() => {
       const r = document.getElementById("ed-resumen");
       if (r && ed) r.replaceWith(pintarResumen());
-      // La etiqueta del selector de colores sigue al nombre que se escribe (el foco no está en el selector).
-      const sel = document.getElementById("ed-colores-selector");
-      if (sel && ed && !sel.contains(document.activeElement)) sel.replaceWith(pintarSelectorVariantes());
+      // Etapa 24: el resumen de cada color (foto, nombre, precio, tallas) sigue a lo que se escribe.
+      if (ed) for (const v of ed.variantes) document.getElementById(`ed-v-${v.id}-resumen`)?.replaceWith(pintarResumenVariante(v));
     }, 150);
   }
 
-  /* Rediseño · colores del editor. Con más de COLORES_ABIERTOS, uno abierto a la vez y los demás como una fila con su
-     miniatura, nombre, precio y tallas. Todo está en el estado (se guarda al escribir): abrir otro color no pierde nada y
-     los plegados cuentan igual para validar y guardar. Un error en un color plegado lo abre al guardar. */
-  const COLORES_ABIERTOS = 3;
+  /* Etapa 24 · colores del editor: todos a la vista, uno debajo de otro, cada uno con su tarjeta completa y, arriba, lo
+     principal (foto, nombre, precio y tallas). «Ir al color» (resumen lateral, errores) lo lleva a la vista. */
   let abierta = "";
-  const enAcordeon = () => ed && ed.variantes.length > COLORES_ABIERTOS;
   function varianteAbierta() {
     if (!ed?.variantes.length) return "";
     return ed.variantes.some((v) => v.id === abierta) ? abierta : ed.variantes[0].id;
@@ -602,83 +598,39 @@
     const lista = document.getElementById("ed-variantes");
     if (!lista) return;
     lista.replaceChildren(...ed.variantes.map(pintarVariante));
-    document.getElementById("ed-colores-selector")?.replaceWith(pintarSelectorVariantes());
     actualizarResumen();
   }
-  /* Selector de colores (con más de COLORES_ABIERTOS): «Color 3 de 12 · ROJO», anterior y siguiente, y una miniatura por
-     color en su orden real; los que tienen un error se distinguen. Sin acordeón queda vacío (y oculto). */
-  function pintarSelectorVariantes() {
-    const caja = nodo("div", "importador-colores-selector editor-colores-selector");
-    caja.id = "ed-colores-selector";
-    if (!enAcordeon()) { caja.hidden = true; return caja; }
-    caja.setAttribute("role", "group");
-    caja.setAttribute("aria-label", "Colores de la zapatilla");
-    const n = ed.variantes.length;
-    const i = Math.max(0, ed.variantes.findIndex((v) => v.id === varianteAbierta()));
-    const actual = ed.variantes[i];
-    const estado = nodo("p", "importador-colores-estado", `Color ${i + 1} de ${n} · ${actual.color.trim() || "sin nombre"}`);
-    const ant = boton("Anterior", "variante-elegir", "boton boton-secundario boton-mini", { variante: ed.variantes[(i - 1 + n) % n].id });
-    ant.setAttribute("aria-label", `Color anterior (${((i - 1 + n) % n) + 1} de ${n})`);
-    const sig = boton("Siguiente", "variante-elegir", "boton boton-secundario boton-mini", { variante: ed.variantes[(i + 1) % n].id });
-    sig.setAttribute("aria-label", `Color siguiente (${((i + 1) % n) + 1} de ${n})`);
-    const chips = nodo("div", "importador-colores-chips");
-    ed.variantes.forEach((v, j) => {
-      const nombre = v.color.trim();
-      const conError = ultimosErrores.some((e) => e.campo && e.campo.startsWith(`ed-v-${v.id}-`));
-      const chip = boton("", "variante-elegir", `importador-color-chip${conError ? " es-error" : ""}${v.activa ? "" : " es-inactiva"}`, { variante: v.id });
-      const foto = fotoPrincipalDe(v);
-      if (foto) { const img = nodo("img"); img.src = foto; img.alt = ""; img.loading = "lazy"; chip.append(img); }
-      chip.append(nodo("span", "importador-color-chip-numero", String(j + 1)));
-      chip.setAttribute("aria-label", `Abrir el color ${nombre || j + 1}${conError ? ", con errores" : ""}`);
-      chip.title = `${j + 1} · ${nombre || "sin nombre"}`;
-      if (v.id === varianteAbierta()) chip.setAttribute("aria-current", "true");
-      chips.append(chip);
-    });
-    const fila = nodo("div", "importador-colores-fila");
-    fila.append(ant, chips, sig);
-    caja.append(estado, fila);
+  // Lo principal del color sin abrir nada: su foto principal (o «Sin foto»), nombre, precio y tallas.
+  function pintarResumenVariante(v) {
+    const i = ed.variantes.indexOf(v);
+    const caja = nodo("div", "importador-color-resumen editor-variante-resumen");
+    caja.id = `ed-v-${v.id}-resumen`;
+    const foto = fotoPrincipalDe(v);
+    const mini = nodo("span", "importador-color-foto");
+    if (foto) { const img = nodo("img"); img.src = foto; img.alt = `Foto principal del color ${i + 1}`; img.loading = "lazy"; img.decoding = "async"; mini.append(img); }
+    else mini.append(nodo("span", "importador-color-sinfoto", "Sin foto"));
+    const nombre = v.color.trim();
+    const precio = Number(String(v.precio).replace(/\D/g, ""));
+    const tallas = v.tallas.filter((t) => t.activa).map((t) => t.talla);
+    const datos = nodo("div", "importador-color-resumen-datos");
+    datos.append(nodo("p", `importador-color-resumen-nombre${nombre ? "" : " es-vacio"}`, nombre || "Color sin nombre"),
+      nodo("p", "importador-color-resumen-precio", precio > 0 ? `$${precio.toLocaleString("es-CO")}` : "Sin precio"),
+      nodo("p", "importador-color-resumen-tallas", `${tallas.length ? `Tallas ${tallas.join(" · ")}` : "Sin tallas activas"} · ${v.fotos.filter((f) => !f.quitada).length === 1 ? "1 foto" : `${v.fotos.filter((f) => !f.quitada).length} fotos`}${v.activa ? "" : " · oculto en la tienda"}`));
+    caja.append(mini, datos);
     return caja;
   }
-  // Abre un color (si estaba plegado) y lo lleva a la vista. Devuelve true si cambió.
+  // Lleva un color a la vista (todos están montados: no hay nada que abrir). Devuelve false (nada cambió).
   function abrirVariante(id, { foco = true } = {}) {
-    const cambia = enAcordeon() && varianteAbierta() !== id;
     abierta = id;
-    if (cambia) { repintarListaVariantes(); marcarErrores(ultimosErrores); }
     if (foco) {
       const h = document.getElementById(`ed-v-${id}-titulo`);
       h?.scrollIntoView({ block: "start" });
       h?.focus({ preventScroll: true });
     }
-    return cambia;
+    return false;
   }
   let ultimosErrores = [];
-  // Un color que no es el elegido: queda en la página (oculto) con su orden e identificador; se elige en el selector.
-  function pintarVariantePlegada(v) {
-    const i = ed.variantes.indexOf(v);
-    const li = nodo("li", `editor-variante es-plegada${v.activa ? "" : " es-inactiva"}`);
-    li.id = `ed-v-${v.id}`;
-    li.dataset.variante = v.id;
-    li.hidden = true;
-    const b = nodo("div", "editor-variante-fila");
-    const foto = fotoPrincipalDe(v);
-    const mini = nodo("span", "editor-variante-mini");
-    if (foto) { const img = nodo("img"); img.src = foto; img.alt = ""; img.loading = "lazy"; mini.append(img); }
-    else mini.append(nodo("span", "", String(i + 1)));
-    const titulo = nodo("h4", "editor-variante-nombre", v.color.trim() || `Color ${i + 1}`);
-    titulo.id = `ed-v-${v.id}-titulo`;
-    titulo.tabIndex = -1;
-    const precio = Number(String(v.precio).replace(/\D/g, ""));
-    const datos = nodo("span", "editor-variante-datos", `${precio > 0 ? `$${precio.toLocaleString("es-CO")}` : "Sin precio"} · ${v.tallas.length === 1 ? "1 talla" : `${v.tallas.length} tallas`} · ${v.fotos.filter((f) => !f.quitada).length} fotos${v.activa ? "" : " · oculto en la tienda"}`);
-    const texto = nodo("span", "editor-variante-texto");
-    texto.append(titulo, datos);
-    b.append(mini, texto, nodo("span", "codigo codigo-suave", v.codigoGuardado || "nuevo"));
-    li.setAttribute("aria-labelledby", titulo.id);
-    li.append(b);
-    return li;
-  }
-
   function pintarVariante(v) {
-    if (enAcordeon() && v.id !== varianteAbierta()) return pintarVariantePlegada(v);
     const i = ed.variantes.indexOf(v);
     const li = nodo("li", `editor-variante${v.activa ? "" : " es-inactiva"}`);
     li.id = `ed-v-${v.id}`;
@@ -705,7 +657,7 @@
       campo({ id: `ed-v-${v.id}-anterior`, etiqueta: "Precio anterior (opcional)", valor: v.precioAnterior, modo: "numeric", ayuda: "Para mostrar un descuento: debe ser mayor que el actual.", datos: { variante: v.id, vcampo: "precioAnterior" } }));
     const visible = casilla(`ed-v-${v.id}-activa`, "Color visible en la tienda", v.activa, { variante: v.id, vcampo: "activa" });
 
-    li.append(cabecera, filaA, filaR, campoForma(v), filaB, visible, pintarTallas(v), pintarFotos(v));
+    li.append(cabecera, pintarResumenVariante(v), filaA, filaR, campoForma(v), filaB, visible, pintarTallas(v), pintarFotos(v));
     return li;
   }
 
@@ -1424,7 +1376,7 @@
     const delColor = primero ? ed.variantes.find((v) => primero.campo.startsWith(`ed-v-${v.id}-`)) : null;
     if (delColor) abrirVariante(delColor.id, { foco: false });
     // El selector marca los colores con errores (aunque el primero ya esté abierto).
-    document.getElementById("ed-colores-selector")?.replaceWith(pintarSelectorVariantes());
+    // Etapa 24: todos los colores están a la vista; los errores se marcan en cada uno.
     marcarErrores(errores);
     if (errores.length) {
       error(errores.map((e) => e.mensaje).join(" "));
@@ -2204,7 +2156,9 @@
         ed.variantes.push(nueva);
         // Rediseño: el color nuevo queda abierto (con muchos colores, los demás se pliegan).
         abierta = nueva.id;
-        if (enAcordeon()) repintarListaVariantes(); else { $("#ed-variantes").append(pintarVariante(nueva)); actualizarResumen(); }
+        $("#ed-variantes").append(pintarVariante(nueva));
+        actualizarResumen();
+
         pintarBotones();
         document.getElementById(`ed-v-${nueva.id}-color`)?.focus();
         break;

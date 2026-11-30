@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  entorno, servicio, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, ingresar, configurarPanel, revisarDisposicion,
+totalFichas, irAFicha, entorno, servicio, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, ingresar, configurarPanel, revisarDisposicion,
   limpiar20, productos20, prepararFotos20, entrarAlPanel, abrirImportador, importador, ficha, fichas, color, radioPublico, recargar,
   esperarGuardadoLocal, estadoLocal, pegarVarias, capturar, vigilar, MENSAJE, elegirCategoria, campoCategoria, seguirLasVistas
 } from './ayudas20.js';
@@ -105,7 +105,7 @@ test('recuperación tras recargar: fichas, colores agrupados, fotos (orden y pri
     'Puma Suede P20 Dama $90.000 36 al 39\nColor: ROJO'].join('\n\n'));
   await s.getByRole('button', { name: 'Crear 3 publicaciones' }).click();
   await ficha(page, 1).getByRole('button', { name: 'Agrupar como color de la ficha 1' }).click();
-  await expect(fichas(page)).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   const f1 = ficha(page, 0);
   const gris = color(f1, 0);
   await archivoDe(gris).setInputFiles([rutasFotos[0], rutasFotos[1]]);
@@ -133,7 +133,7 @@ test('recuperación tras recargar: fichas, colores agrupados, fotos (orden y pri
   await capturar(page, problemas, browserName, `borradores-lista-${browserName}-1280.png`);
   await continuarPrimero(page);
   await expect(estadoLocal(page)).toContainText('Guardado en este navegador');
-  await expect(fichas(page)).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   const r1 = ficha(page, 0);
   await expect(r1.locator('h3').first()).toHaveText('Ficha 1 · NEW BALANCE 9060 PRO P20 · Hombre');
   await expect(r1.locator('.importador-color')).toHaveCount(2);
@@ -501,13 +501,13 @@ test('lote grande: 30 publicaciones y 20 imágenes sin bloqueos; las fotos no se
   await expect(s.locator('#imp-pegado-resumen')).toHaveText('30 publicaciones detectadas · se crearán 30 fichas con 30 colores.');
   const inicio = Date.now();
   await s.getByRole('button', { name: 'Crear 30 publicaciones' }).click();
-  // Etapa 24: un lote de más de 12 fichas se pinta por páginas (el índice dice el total).
-  await expect(importador(page).locator('#imp-indice > summary')).toHaveText('Todas las fichas (30)');
-  await expect(fichas(page)).toHaveCount(12);
+  // Etapa 24: el lote muestra una ficha (la activa) con todos sus colores; «Más fichas» tiene la lista completa.
+  await expect.poll(() => totalFichas(page)).toBe(30);
+  await expect(importador(page).locator('.importador-ficha')).toHaveCount(1);
   const msCrear = Date.now() - inicio;
   expect(msCrear, `crear 30 publicaciones tardó ${msCrear} ms`).toBeLessThan(8000);
-  const fichaN = (n) => importador(page).locator('.importador-ficha').filter({ has: page.getByRole('heading', { level: 3, name: new RegExp(`^Ficha ${n} ·`) }) });
-  const irA = async (n) => { const d = importador(page).locator('#imp-indice'); if (!(await d.evaluate((x) => x.open))) await d.locator('summary').click(); await importador(page).locator('#imp-indice').getByRole('button', { name: new RegExp(`^Ficha ${n} ·`) }).click(); };
+  const fichaN = (n) => importador(page).locator(`.importador-ficha[data-numero="${n}"]`);
+  const irA = (n) => irAFicha(page, new RegExp(`^Ficha ${n} ·`));
   await irA(30);
   await expect(modelo(fichaN(30))).toHaveValue('MODELO30 P20');
   await irA(1);
@@ -516,11 +516,14 @@ test('lote grande: 30 publicaciones y 20 imágenes sin bloqueos; las fotos no se
   await selector.setFiles(rutasFotos.slice(0, 20));
   await expect(importador(page).locator('.importador-reparto-item.es-lista')).toHaveCount(20, { timeout: 120000 });
   await importador(page).getByRole('button', { name: 'Asignar fotos' }).click();
-  // 12 en la primera página y 8 en la segunda (la ventana solo pinta la página visible).
-  await expect(importador(page).locator('.importador-color .editor-foto.es-lista')).toHaveCount(12);
-  await importador(page).locator('#imp-pagina-siguiente').click();
-  await expect(importador(page).locator('.importador-color .editor-foto.es-lista')).toHaveCount(8);
-  await importador(page).locator('#imp-pagina-anterior').click();
+  // Etapa 24: una foto en cada una de las 20 primeras fichas (la ventana solo pinta la ficha activa).
+  await expect(importador(page).locator('.importador-color .editor-foto.es-lista')).toHaveCount(1);
+  await irA(20);
+  await expect(fichaN(20).locator('.importador-color .editor-foto.es-lista')).toHaveCount(1);
+  await irA(21);
+  await expect(fichaN(21).locator('.importador-color .editor-foto')).toHaveCount(0);
+  await irA(1);
+
   await esperarGuardadoLocal(page);
   const tras = await page.evaluate(() => ({ ...window.__escrituras }));
   // Teclear en un campo: el borrador se guarda (pocas veces), las fotos no se vuelven a escribir.

@@ -36,17 +36,15 @@ reglas son los de siempre.
   todo», «Añadir listas (N)», «Guardar lote (N)»); el nombre accesible es el completo («Seleccionar todo: N
   publicaciones de esta vista», que siguen siendo todas las de la vista filtrada, también las no pintadas). Los avisos
   rutinarios se ven en una línea con «Ver todo»; los que piden decidir, enteros.
-- **Colores:** con más de tres, en la ficha del lote y en el editor hay un **selector**: «Color 3 de 12 · ROJO»,
-  «Anterior» y «Siguiente», y una miniatura por color en su orden real, todas a la vista en las líneas que hagan falta
-  (los pendientes y los que tienen errores se distinguen). Justo debajo,
- el formulario del color elegido; los demás quedan en la página, ocultos, con su orden,
-  identificadores, precios, tallas y fotos (que se siguen preparando). Un error abre la vista, la página, la ficha, el
-  color y el campo.
+- **Colores (etapa 24):** en la ficha del lote y en el editor, **todos los colores a la vista**, uno debajo de otro,
+  cada uno con su tarjeta completa que empieza por lo principal: foto principal, nombre, precio y tallas (sin elegir
+  miniaturas ni abrir nada). Galerías, orden, disponibilidad, precios y acciones siguen en la tarjeta. Un error lleva
+  a la vista, la ficha, el color y el campo. Ver «Una ficha activa» más abajo.
 - **Revisión:** cada publicación distingue a la vista **seleccionada** (para gestionar), **incluida** (para añadir) y
   **en el lote**. Explicaciones extensas y textos originales en desplegables; en celular, vistas, días y filtros son
   botones compactos repartidos en las líneas que hagan falta (todos a la vista, ninguno fuera de la pantalla).
 - **Editor:** «Datos generales», «Colores, fotos, precios y tallas» y «Publicación y duración»; en escritorio, un
-  resumen de la zapatilla al lado; con más de tres colores, el selector de colores.
+  resumen de la zapatilla al lado; los colores, todos a la vista como tarjetas (etapa 24).
 
 **Dónde queda cada función** (para comprobar que no falta ninguna):
 
@@ -58,14 +56,183 @@ reglas son los de siempre.
 | Revisión del chat, PDF y pegado (periodo, vistas, proveedor, propuestas, modelos, equivalencias, excluidos) | Seguido, antes de las fichas | Vista Revisar |
 | Seleccionar todo / Añadir al lote / Añadir seleccionadas listas | Barra del pie (varias filas) | Barra del pie en Revisar, a la vista |
 | Quitar o eliminar la selección, deshacer, ver pendientes, ver en el lote | Barra del pie | Barra: en línea (escritorio) o «Más acciones» (celular) |
-| Ajustes para varias fichas, fotos por lote, paginación, índice, fichas | Seguido | Vista Lote |
-| Colores de una ficha / del editor | Todos abiertos | Hasta tres abiertos; con más, selector + el elegido |
+| Ajustes para varias fichas, fotos por lote, fichas | Seguido | Vista Lote (etapa 24: una ficha activa; pie «Ficha 1, 2…» y «Más fichas») |
+| Colores de una ficha / del editor | Todos abiertos | Etapa 24: todos a la vista como tarjetas (foto, nombre, precio y tallas arriba) |
+| Sugerir colores | — | Etapa 24: vista Lote, «Sugerir colores» (plegable) |
 | Guardar lote como oculto | Pie | Pie (principal en Lote; cuenta fichas con contenido) |
 | Novedades y diferencias (comparar, decidir, aplicar, memoria) | Sección antes de las fichas | Vista Novedades (también desde «Comparar con mi inventario») |
 | Avisos | Pie, enteros | Pie, compactos con «Ver todo» (los que piden decidir, enteros) |
 | Editor: datos, colores, plazo | Datos, plazo, colores | Datos, colores, publicación y duración; resumen en escritorio |
 
+## Etapa 24 · Colores, navegación del lote, desplazamiento, «Cambiar estado» y avisos
+
+### Sugerir colores
+
+En la vista **Lote**, el plegable **«Sugerir colores»** busca un nombre para cada color de **la ficha actual** o de
+**las fichas que elijas** (casillas; «Elegir todas» / «Ninguna»). La interfaz lo dice: «Solo se busca en ellas; las
+demás no se tocan». Las fichas guardadas no se tocan. **El alcance manda en todo:** lo que se ve, lo que se cuenta,
+«Elegir todas las sugerencias», «Quitar la elección» y «Aplicar elegidas» se limitan a las fichas del alcance ACTUAL.
+Las propuestas de otras fichas (de una búsqueda anterior) se conservan, pero no se muestran ni se aplican hasta volver a
+incluirlas («Hay propuestas de N fichas fuera del alcance actual»).
+
+Para cada color, en este orden, y diciendo siempre de dónde sale:
+
+1. **«Escrito en el mensaje del proveedor»**: el color que lee el lector de siempre (`texto-proveedor.js`).
+2. **«Confirmado antes con <proveedor> para esta misma foto»**: un nombre que ya confirmaste para EXACTAMENTE la misma fotografía (su
+   huella SHA-256) con el mismo proveedor estable. Si para esa foto hay dos nombres distintos (por ejemplo, tras importar
+   una memoria), queda **«Por revisar»** con «Usar «X»» para cada uno: no se elige ninguno solo.
+3. **«Análisis de la foto en este navegador (aproximado)»**: solo para fotos sin color en el texto ni en la memoria.
+
+El texto y la memoria **no** son reconocimiento visual y nunca se presentan como tal.
+
+**Revisión:** cada color muestra su foto, su nombre actual, el estado (**Sugerencia**, **Confirmado**, **Por
+revisar**, «Analizando…»), la procedencia y un campo «Nombre propuesto» que se puede corregir («BLANCO / AZUL»). Se
+eligen varias («Elegir todas las sugerencias», casillas) y **«Aplicar elegidas (N)»** las aplica de una vez. Las del
+análisis de la foto **nunca vienen preseleccionadas**. Un color dudoso puede quedar sin propuesta. Aplicar:
+
+- solo cambia el **borrador** del lote (el inventario, al guardar el lote, como siempre);
+- **no sustituye nunca** un nombre escrito o corregido a mano (tampoco si se corrigió mientras se analizaba);
+- el tono sugerido solo se pone si lo marcas («Usar también el tono #… para el círculo») y el color no tenía uno;
+  **«Círculo / Foto» no cambia**;
+- dos colores con el mismo nombre (dos «NEGRO») siguen siendo **dos colores**.
+
+**Contexto de cada propuesta:** cada fila guarda el lote, el ámbito (proyecto y usuario), el proveedor, si la memoria se
+pudo leer y qué nombres había recordados para cada foto cuando se buscó. Si cambia el proveedor (también al Perfil
+general) o la sesión, la fila se ve como **«Por revisar»** («Se buscó con A; ahora es B…»), no se puede elegir ni
+aplicar y no se recuerda nada hasta volver a buscar; lo escrito a mano en el asistente se conserva y, al buscar de
+nuevo, se comprueba con el proveedor nuevo. Una lectura de la memoria o un análisis que responden después de un cambio
+de proveedor o sesión no preparan nada con el contexto viejo; una escritura ya en curso va al proveedor con que se
+revisó y aplicó, nunca al nuevo.
+
+**Aplicar y recordar son dos resultados distintos**, y el aviso dice cada uno:
+
+- **Aplicar** cambia el nombre en el borrador (con las reglas de arriba).
+- **Recordar** (solo con un proveedor) guarda el nombre para la foto exacta **solo si la memoria se pudo leer al buscar**
+  y **solo si lo recordado para esa foto sigue siendo lo que se revisó**. La comprobación y la escritura van en una
+  misma transacción de IndexedDB (`confirmarColores` en `borradores.js`), así que otra pestaña no puede colar una
+  decisión entre las dos.
+- Si la memoria no se pudo leer: se aplica al borrador y **no se sustituye nada** («1 nombre no se recordó: no pudimos
+  leer los nombres confirmados…»). Al buscar de nuevo con la lectura recuperada, si la ficha y la memoria discrepan
+  («En la ficha está «ROJO» y con A confirmaste antes «AZUL»…»), queda **«Por revisar»** con «Usar «X»» para cada
+  nombre: se resuelve eligiendo.
+- Si lo recordado cambió desde la revisión (otra pestaña, una memoria importada): se aplica al borrador, no se toca la
+  memoria y la fila queda **«Por revisar»** con los nombres vigentes para elegir expresamente.
+
+Los controles desactivados del asistente (una casilla «Elegir» sin propuesta o de otro proveedor, «Aplicar elegidas (0)»,
+el alcance mientras se busca) llevan `data-bloqueado`: el importador reactiva al actualizar el pie todo control que no lo
+lleve, y sin esa marca volvían a funcionar según el orden de repintado (se veía en Firefox).
+
+**Análisis:** barra de progreso («Analizando fotos: 3 de 12») y **«Detener»** (lo ya sugerido se conserva; lo
+pendiente queda «Por revisar»). Concurrencia limitada (2 a la vez), un solo trabajo a la vez (pulsar dos veces no
+duplica). Una respuesta tardía no cambia otra ficha, una foto sustituida ni un nombre editado. Las propuestas se
+conservan al cambiar de ficha o de vista (mientras el lote siga abierto; no se guardan en el borrador). Si el
+analizador falla, la fila queda «Por revisar» y la edición a mano sigue igual.
+
+**Analizador elegido: local, en el navegador** (`sugerir-colores.js`, lienzo de 192 px, sin dependencias, sin coste,
+nada sale del navegador, funciona en celular: ~10–30 ms por foto). No usa el color predominante de toda la imagen:
+quita las franjas lisas de una captura de pantalla, compara el **centro** con el **borde** (un color que abunda en el
+centro y no en el borde es de la zapatilla), descarta tonos de piel, y **se abstiene** cuando la zapatilla no se
+distingue del fondo, cuando el color principal del centro también está en el fondo o cuando hay varios colores sin uno
+claro. Única comprobación con fotos reales hasta ahora: una **muestra pequeña** de 28 capturas de proveedores del
+proyecto, revisadas a ojo (no se enviaron a nadie): propuso en 9 y se abstuvo en 19; de las 9, el color principal fue
+correcto en 8 (una azul marino muy oscura salió «NEGRO»); suele omitir el segundo color, y las zapatillas blancas o
+claras sobre fondos claros casi siempre quedan «Por revisar». **No es una validación del reconocimiento**: 28 fotos de
+pocos proveedores no dicen cómo se comporta con otros catálogos, fondos o luces. Es una ayuda aproximada que siempre
+se revisa. Las pruebas automáticas usan fotos sintéticas o un analizador simulado: comprueban el comportamiento del
+asistente y del almacenamiento, no la precisión.
+
+Alternativas evaluadas (documentación oficial): Google Cloud Vision `IMAGE_PROPERTIES` devuelve los colores dominantes
+de la imagen entera (no los de un objeto), justo lo que no se quiere. Claude (visión) reconoce mejor, pero cuesta por
+imagen (tokens por bloques de 28×28 px) y exige un endpoint protegido en el servidor con su clave: este proyecto no
+tiene funciones de servidor, así que **no se preparó** esa integración (ni claves ni consumo facturable). Se podría
+añadir más adelante sustituyendo el analizador, con autorización expresa.
+
+**Memoria de nombres confirmados** (almacén `colores` de IndexedDB, versión 5 de la base; la 4 se amplía sin tocar lo
+anterior): solo lo **aplicado** (una decisión confirmada), por proyecto, usuario y **proveedor estable** (nunca con el
+Perfil general), con la huella exacta de cada foto del color. Confirmar un nombre para una foto retira los otros de esa
+foto y proveedor, **solo si siguen siendo los que se revisaron** (ver «Aplicar y recordar» arriba). Va en **«Exportar memoria» / «Importar memoria»** (Novedades): el archivo lleva `colores` (opcional:
+una memoria anterior, sin ellos, se sigue leyendo igual); importar solo añade lo que falta (nunca sustituye uno local;
+si choca, quedan los dos como conflicto). Si la memoria no se puede leer: no se trata como vacía (la búsqueda lo dice y
+lo que dependa de ella queda «Por revisar»), y la exportación se detiene antes de descargar un respaldo incompleto.
+
+### Una ficha activa y navegación del pie
+
+El lote muestra **una ficha a la vez** (la activa), con **todos sus colores**: con lotes grandes no se montan cientos de
+formularios. Junto a «Guardar lote», **la anterior, la actual y la siguiente** («‹ 8 · Ficha 9 · 10 ›»; solo las que
+existen: en la primera no hay anterior ni en la última siguiente, y con una sola ficha no hay navegación), las demás
+cercanas con su número si caben en el ancho real del pie, y **«Más fichas»**, con la lista completa (número, nombre, colores y estado:
+errores, por revisar, guardada). Cambiar de ficha conserva lo escrito (ya está en el lote) y la posición de lectura de
+cada ficha; al volver desde otra vista sigue la misma ficha activa; si se quita la activa, pasa a serlo la siguiente (o
+la anterior, si era la última). Validar, guardar, el borrador, el respaldo y los ajustes en bloque cuentan **todas** las
+fichas; «Guardar lote» sigue siendo del lote entero. Un error, «Ver en el lote», «Ver pendientes» y Novedades llevan a
+su ficha, color y campo. Escape cierra la lista de fichas sin cerrar el importador. El nombre accesible de cada acceso
+lleva el número y la zapatilla («Ficha 8 · NIKE …»). La anterior nunca cede su sitio a la siguiente: lo imprescindible,
+con números de tres cifras («‹ 109 · Ficha 110 · 111 › · Más»), mide ≈ 253 px en celular y ≈ 336 px con las etiquetas
+largas; por debajo de 480 px y de 600 a 819 px no cabe junto a «Guardar lote», así que la navegación va en su propia
+fila, a todo lo ancho, y «Guardar lote» debajo: nunca se oculta «Guardar lote» (con su recuento), nada se amontona y
+todos los botones miden al menos 44 × 44 px.
+
+### Cabecera recogida o ampliada
+
+Debajo de las vistas, a la derecha de la fila del guardado y «Borradores», un botón con flecha: **«Recoger cabecera»** /
+**«Ampliar cabecera»** (`aria-expanded`, `aria-controls` con las vistas y el estado; solo flecha por debajo de 400 px).
+Va en esa fila, que ya medía 44 px por «Borradores», para no quitar altura al contenido de trabajo (el criterio
+aprobado del 55 % en 360 × 640 se mantiene). **Recogida**, una franja: «Importador · Lote» (la vista actual), el
+estado del guardado resumido («Guardado · hora»; un **error se ve entero**, con «Exportar respaldo»), «Cerrar» y
+«Ampliar». Las vistas y «Borradores» se ocultan con `display: none` (no se alcanzan con Tab) y vuelven al ampliarla.
+Es solo presentación: dura la apertura (al abrir, siempre ampliada, en «Importar», arriba y con el foco en el título),
+se conserva al cambiar de vista, de ficha o al repintar, no toca el lote ni escribe nada. El área que se desplaza
+conserva su `scrollTop`: lo que se estaba leyendo sigue en el borde superior, sin saltos; la barra de desplazamiento
+se recoloca con la nueva altura. No se anima la altura (solo gira la flecha; nada con «reducir movimiento»).
+
+### Desplazamiento rápido
+
+En el importador y en el editor (la zona que realmente se desplaza, nunca la página de fondo), una barra compacta en la
+esquina inferior derecha: **↑ / ↓** por tramos (85 % de la altura visible) y **⋯** con **«Ir al inicio»** e **«Ir al
+final»**. Solo aparece con contenido largo, y siempre en un **espacio reservado**, fuera de lo que se lee. No toma el foco al pulsarla con el dedo o el ratón (lo escrito, la
+selección y el foco se quedan); con el teclado se alcanza con Tab, Intro la activa y Escape cierra «⋯». En los
+extremos, los botones de ese lado quedan no disponibles. Va en vertical, en un **margen derecho que la zona deja libre**
+(también en celular, donde es más estrecho: el botón de 44 px y poco más). Así no tapa etiquetas, campos, fotos ni
+mensajes en ninguna posición, tampoco mientras se desplaza (ya no se desvanece), y no le quita altura al contenido (en
+360 × 640 sigue ocupando más del 55 % de la pantalla; una franja debajo de la zona lo dejaba en un 48 %). A cambio, en
+celular el contenido es unos 44 px más estrecho. Con «reducir movimiento», el salto es inmediato. El importador
+se sigue abriendo en «Importar», arriba, con el foco en el título.
+
+### «Cambiar estado» compacto (tablero)
+
+Cerrada, la barra de la selección muestra el resumen, «Ver selección», «Quitar» y «Cambiar estado». Abierta en celular,
+solo las seis acciones en dos columnas (Confirmó el proveedor, Nueva publicación, Marcar agotada, Dejar por revisar,
+Activar tallas, Desactivar tallas) con una cabecera mínima (cuántas y **«Volver»**, que cierra conservando la
+selección). Escape la cierra si no hay un diálogo encima. Solo cambia la presentación: las acciones, sus confirmaciones
+y lo que escriben son los de siempre («Activar tallas» no confirma disponibilidad).
+
+### Avisos temporales
+
+Los avisos de éxito o «sin cambios» se cierran solos **5 s** después de tener el resultado final (y de terminar la
+acción); se pueden cerrar a mano. Nunca se cierran solos los errores, los resultados parciales o sin confirmar ni los
+que piden intervenir, ni el progreso, las confirmaciones o los reintentos. La cuenta se detiene solo con la
+**interacción real** y vuelve a empezar (5 s) cuando termina:
+
+- **Teclado dentro del aviso** (se llegó con Tab o se pulsó una tecla con el foco dentro), mientras la página tiene el
+  foco.
+- **Ratón o lápiz que se movió hasta el aviso**, mientras sigue encima.
+- **«Ver detalle por talla» abierto**, y la **pestaña oculta**.
+
+No cuentan los estados residuales del navegador, que antes lo dejaban a la vista **para siempre** (recorrido reportado:
+acción → abrir el detalle → plegarlo → seguir con otra talla). Causas demostradas con pruebas en Chromium, Firefox y
+WebKit: (1) tocar o hacer clic en el resumen deja el **foco en el resumen** y contaba como lectura (en WebKit, pulsar
+otra talla ni siquiera lo mueve); (2) **`:hover` sin movimiento**: el aviso aparece, o se desplaza al abrirse la barra
+de la selección, bajo un puntero quieto o bajo el último toque, y queda pegado; (3) cuando ese `:hover` desaparecía por
+un cambio de diseño no llegaba ningún evento y la cuenta no se reanudaba. Ahora se descarta el foco que no llegó con el
+teclado, los movimientos que repiten la última posición (los provoca el diseño, no la persona) y el puntero táctil.
+
+Cada aviso tiene su identidad: el temporizador de uno anterior nunca cierra uno nuevo; sustituirlo, cerrarlo o cerrar
+sesión cancelan su cuenta. «Cerrar aviso» lo quita al instante: ni la recarga tardía del catálogo ni «Actualizar» lo
+hacen reaparecer (tampoco el aviso de un modelo cerrado mientras se releía el catálogo se traslada a otro). Cerrar
+solo afecta a la presentación. No tapa la barra de la selección.
+
 ## Importar desde WhatsApp (18)
+
 
 El botón **«Importar desde WhatsApp»**, junto a «Agregar zapatilla», prepara varias zapatillas a la
 vez a partir de las publicaciones del proveedor. Cada publicación se presenta en este orden:
@@ -1699,25 +1866,31 @@ GT_CHAT_REAL=<ruta> SITIO=http://127.0.0.1:8770 npx playwright test tests/etapa2
   sin cambios, respuesta perdida con reintento activado dos veces (la operación original, una vez) y respuesta tardía tras
   cerrar el formulario (sesión perdida) y abrir otro (no lo modifica ni libera su reserva).
 - **`forma-lote.spec.js`**:
- «Cómo mostrar los colores» en los ajustes: solo las fichas elegidas y todos sus colores (no
-  abiertos y de otra página), tono y fotos conservados, `forma_muestra` guardado; «Sin cambiar» conserva la mezcla, solo la
+ «Cómo mostrar los colores» en los ajustes: solo las fichas elegidas y todos sus colores (también
+  de fichas que no son la activa), tono y fotos conservados, `forma_muestra` guardado; «Sin cambiar» conserva la mezcla, solo la
   presentación, «Elige al menos un ajuste», repetir sin acumular, colores sin foto (círculo y aviso) y la miniatura que
   sigue a la foto principal, borrador, respaldo y respaldo anterior (abre en «Sin cambiar»).
 
 - **`seleccion-anadir.spec.js`**: ~200 publicaciones: «Seleccionar todo» y «Añadir seleccionadas listas», con listas, pendientes
   (propuesta, «por revisar», dependencia fuera de la selección), ya incorporadas, marca ajena en otro día, doble clic,
   posición conservada, continuar tras resolver y la barra en celular (390 y 360 px).
+  **WebKit (prueba larga):** con la máquina cargada (≈97 % de CPU) falló una vez al agotar los 20 s de un clic en
+  «Mostrar N más». Repetida con menos carga (26–62 %) y alternando la base 272bc756 y esta versión, pasa en ambas
+  (2 de 2 cada una), con el mismo patrón: cada «Mostrar más» tarda más que el anterior (≈0,7 → 1,3 → 2 → 3,2 → 4,8 →
+  7–8,6 s en la sexta página). **Hipótesis, no verificada:** el coste de pintar cada página crece con lo ya pintado
+  (problema compartido con la base, previo a esta entrega) y la carga de la máquina lo multiplica hasta pasar los 20 s.
+  No se corrigió aquí (fuera del alcance); conviene medirlo y tratarlo aparte.
 - **`agrupacion-modelos.spec.js`**: el lector con los tres textos reales («$100,000», «TALLA EUR 36 AL EUR 44», «DAMA Y
   CABALLERO», dirección del local) y sus contrapruebas (decimales, listas, puntos de miles, coma sin «$», varios precios,
   condición conservada); identidad A/C/distintos y equivalencias; 8 publicaciones del mismo modelo con precios distintos,
   la misma foto repetida, dos fotos del mismo color, parecidos propuestos, otro modelo y otro público aparte, selección
   parcial, condición resuelta en bloque y corrección a mano conservada; equivalencias por proveedor (recordar, otro
   proveedor, corregir, quitar); borrador, respaldo y reimportación sin repetir; inventario reconocido sin alta repetida;
-  lote de 40 por páginas (edición conservada, error en otra página, la ventana responde mientras se añaden las fotos).
+  lote de 40 con una ficha activa (edición conservada, error en otra ficha, la ventana responde mientras se añaden las fotos).
 - **`rediseno.spec.js`**: apertura arriba (primera vez, al volver, «Empezar otro lote», continuar y volver desde Borradores),
   lote vacío sin recuento, barra de celular («Seleccionar todo», «Añadir listas (N)» sin recortes y «Más acciones»), vistas y acciones contextuales
   (añadir en la revisión, guardar en el lote; ~55 % de la altura para el trabajo en 360×640), seleccionar sin saltos,
-  lo escrito conservado al cambiar de sección o de color y errores en un color plegado (lote y editor de doce colores).
+  lo escrito conservado al cambiar de sección y errores que llevan a su color y campo (lote y editor de doce colores, todos a la vista).
 - **`capturas-rediseno.spec.js`**: capturas de ambos flujos en 320×568, 360×640, 390×844, 768×1024, 1366×768 y zoom 200 %
   (con `ETIQUETA=antes|despues`), y la proporción del área de trabajo. No comprueba: mide y fotografía.
 - **Pruebas anteriores al rediseño y las vistas:** lo que está en una vista oculta no se encuentra por rol ni por
@@ -1746,3 +1919,52 @@ GT_CHAT_REAL=<ruta> SITIO=http://127.0.0.1:8770 npx playwright test tests/etapa2
 - **`limite-fotos.spec.js`**: límite de fotos por color con «Completar en el lote» y al añadir desde la revisión: 11 fotos y tres
   recuperables (solo cabe una; el reintento no duplica), galería llena con archivos pendientes (también tras recargar), espacio
   independiente en dos colores, el espacio comprobado de nuevo al insertar y la reserva de lo que el color ya espera.
+- **`tablero-estados-avisos.spec.js`**: barra «Cambiar estado» cerrada y abierta (seis acciones en dos columnas, «Volver»
+  conserva la selección, Escape, teclado, sin controles repetidos) en 320, 360, 390 y escritorio; avisos temporales con
+  el reloj controlado (5 s tras el resultado final: con el reloj pausado se avanza de 50 en 50 ms hasta que la cuenta
+  está armada **y sigue activa** —no cancelada—, y entonces sigue visible a los 4,85 s y se retira pasados los 5,1 s. En
+  WebKit el clic que confirma deja el puntero donde aparece el aviso y su paso detiene la cuenta en el mismo instante en
+  que se arma: es el comportamiento previsto, así que la prueba aparta el puntero y solo mide una cuenta activa);
+  pausa con foco, puntero, «Ver detalle por talla» y pestaña oculta;
+  errores, parciales y sin confirmar se quedan; un aviso nuevo no lo cierra el temporizador del anterior; recarga tardía).
+  Aviso tras consultar el detalle (recorrido reportado, a 390 px, con ratón, teclado y pantalla táctil EMULADOS por
+  Playwright —no son dispositivos físicos—): abrir «Ver detalle por talla» lo mantiene; plegarlo y seguir con otra talla
+  vuelve a contar 5 s; foco residual del resumen, aviso que aparece bajo un puntero quieto y `:hover` pegado tras tocar
+  no lo retienen; el teclado dentro sí lo protege; «Cerrar aviso» durante la recarga posterior a la acción y
+  «Actualizar» no lo devuelven (tampoco el de un modelo); sin escrituras. Contra la entrega anterior fallan, por su
+  comportamiento (el aviso sigue a la vista pasados los 5 s), los recorridos de teclado y táctil, el foco residual y el
+  `:hover` táctil, en Chromium y WebKit. Para esperar el «toggle» del detalle (asíncrono) antes de avanzar el reloj se
+  usa `alternarDetalle`.
+- **`cabecera-anterior.spec.js`**: cabecera que se recoge y se amplía (apertura ampliada en «Importar» con el foco en el
+  título; recogida se conserva al pegar → «Revisar», crear → «Lote» y cambiar de ficha; Tab no pasa por lo oculto; la
+  lectura no se mueve; la barra de desplazamiento dentro del área; error del guardado entero; movimiento reducido;
+  320, 360, 390, 768 y 1366 px) y pie «‹ 8 · Ficha 9 · 10 ›» (primera, última, una sola ficha, 120 fichas con números
+  de tres cifras; ir a la anterior y volver conserva lo escrito y el lugar; «Guardar lote (N)»; sin escrituras).
+  Lotes ficticios creados pegando publicaciones.
+- **`lote-ficha-activa.spec.js`**: 15 fichas (una de 13 colores) desde un chat ficticio: una ficha activa con todos sus
+  colores y fotos, pie «Ficha N» y «Más fichas», lo escrito y la posición conservados, quitar la activa, errores que
+  llevan a su ficha, Guardar lote con todas; el pie en 320, 360, 390, 430, 768 y 1366 px con la activa al principio, en
+  medio y al final: la actual, la anterior y la siguiente que existan (en celular, exactamente esas), botones de
+  44 × 44 px, sin solaparse, sin desbordes y con «Guardar lote» a la vista.
+- **`desplazamiento.spec.js`**: ↑/↓, «Ir al inicio» e «Ir al final» en el importador (1366 y 390 px) y el editor: solo se
+  mueve la zona (no la página), lo escrito, la selección y el foco se conservan, extremos marcados, teclado y Escape, botones
+  de 44 px; la barra no tapa controles, etiquetas, fotos, textos ni mensajes (arriba, en posiciones intermedias, durante un
+  desplazamiento suave y al final) y está entera en el margen reservado (importador y editor, también a 390 px); colores
+  del editor como tarjetas completas.
+- **`sugerir-colores.spec.js`**: fotos SINTÉTICAS (prueban el comportamiento, no la precisión con fotos reales): procedencia
+  (mensaje, memoria, análisis local, «Por revisar»), nada del análisis preseleccionado, corrección a mano conservada, dos
+  «NEGRO» independientes, tono opcional sin tocar «Círculo / Foto», nada en el inventario; alcance por fichas elegidas y
+  propuestas conservadas al cambiar de ficha y de vista (390 px); memoria por proveedor y foto exacta, conflicto, exportación,
+  lectura fallida; respuesta tardía, concurrencia 2, detener y analizador que falla; en el panel real, al cambiar de
+  proveedor en «Novedades», lo buscado con el anterior se ve como tal en el lote, no se aplica, y al buscar de nuevo se
+  conserva lo escrito y se recuerda con el nuevo.
+- **`sugerir-colores-correcciones.spec.js`**: el MÓDULO real con un contexto de importador simulado (flujo con respuestas
+  simuladas) y el ALMACENAMIENTO real (IndexedDB): lectura fallida que no sustituye «AZUL» y conflicto resuelto
+  expresamente; cambio entre revisión y escritura (otra pestaña) como conflicto, y `confirmarColores` que no escribe si lo
+  vigente no coincide; cambio de proveedor A → B y al Perfil general (la memoria de B intacta); lectura y análisis
+  retenidos y escritura en curso; alcance «Solo la ficha actual» / «Las fichas que elijas», elegir todas y recuentos.
+  Comprobaciones de comportamiento firmes y de texto blandas: contra la entrega anterior, cada prueba falla en el
+  defecto. No mide la precisión del analizador.
+- **Una ficha activa en las pruebas anteriores:** `ficha(page, n)` (ayudas20) es la ficha por su número; `seguirLasVistas`
+  la activa desde el pie si no es la activa (y, con un filtro sin número, prueba las fichas del lote). Para contar las
+  fichas del lote: `totalFichas(page)` (lee `#imp-fichas[data-total]`); `irAFicha(page, nombre)` usa «Más fichas».

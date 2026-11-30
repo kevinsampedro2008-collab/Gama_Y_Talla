@@ -8,7 +8,7 @@
  */
 import { test, expect } from '@playwright/test';
 import {
-  crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, servicio, entrarAlPanel, abrirImportador, importador, ficha, fichas, color, recargar, esperarGuardadoLocal,
+totalFichas, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, servicio, entrarAlPanel, abrirImportador, importador, ficha, fichas, color, recargar, esperarGuardadoLocal,
   elegirCategoria, seccionPdf, tarjetaPdf, verTodas, prepararFotos20, pegarVarias, MENSAJE,
   limpiar23, productos23, producto23, crearCatalogo23, entrega, novedades, novedad, resumenNov, filtro, ver, aplicar, avisoNov, operacion, importarEntrega, elegirProveedor, elegirModo, vincular,
   memoria, contarEscrituras, capturar23, abrirLoteNuevo, pie, propios
@@ -46,7 +46,7 @@ async function primeraEntrega(page) {
   // La 2 es otro color de la 1 (como en la etapa 21).
   await tarjetaPdf(page, 2).getByRole('radio', { name: 'Otro color de la misma zapatilla que la tarjeta…' }).check();
   await seccionPdf(page).getByRole('button', { name: /^Añadir al lote \(2 fichas\)/ }).click();
-  await expect(fichas(page)).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   await expect(importador(page).getByText('Optimizando…')).toHaveCount(0, { timeout: 60000 });
   // Correcciones: nombre del modelo y de los colores (se conservan después).
   await ficha(page, 0).getByRole('textbox', { name: /^Modelo/ }).fill('WINFLO 10 P23');
@@ -70,7 +70,7 @@ test('dos entregas: la segunda reconoce, no duplica y aplica solo lo elegido', a
   await primeraEntrega(page);
   expect(escrituras.guardar).toBe(2);
   let m = await memoria(page);
-  expect([m.version, m.proveedores.length, m.asociaciones.length, m.historial.length]).toEqual([4, 1, 3, 3]); // etapa 24: versión 4 (se añade «modelos»)
+  expect([m.version, m.proveedores.length, m.asociaciones.length, m.historial.length]).toEqual([5, 1, 3, 3]); // etapa 24: versión 5 (se añaden «modelos» y «colores»)
   expect(m.historial.every((h) => h.dato.aplicado.length === 1 && h.dato.fecha === '2026-11-20')).toBe(true);
   // La memoria no guarda fotos ni PDF: solo huellas y datos.
   expect(JSON.stringify(m).length).toBeLessThan(20000);

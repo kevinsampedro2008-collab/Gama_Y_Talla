@@ -6,7 +6,7 @@
  */
 import { test, expect } from '@playwright/test';
 import {
-  crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, recargar,
+totalFichas, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, recargar,
   seccion, publicacion, verVista, vista, casilla, anadir, cargarChat, avanceChat, contarEscrituras, propios, abrirImportador, esperarGuardadoLocal, capturar24, irAVista
 } from './ayudas24.js';
 
@@ -87,7 +87,7 @@ test('seleccionar, incluir y añadir lejos del inicio no mueven la publicación;
   const antesDeAnadir = await lugar(page, 110);
   await una.click();
   await expect(avanceChat(page)).toHaveCount(0, { timeout: 60000 });
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   await expect(publicacion(page, 110)).toContainText('En el lote');
   expect(Math.abs((await lugar(page, 110)) - antesDeAnadir)).toBeLessThanOrEqual(2);
   await expect(casilla(publicacion(page, 20), 'Incluir en el lote')).toBeChecked();
@@ -100,7 +100,7 @@ test('seleccionar, incluir y añadir lejos del inicio no mueven la publicación;
   await expect(anadir(page)).toHaveText('Añadir al lote (2)');
   await anadir(page).click();
   await expect(avanceChat(page)).toHaveCount(0, { timeout: 60000 });
-  await expect(fichas(page)).toHaveCount(3);
+  await expect.poll(() => totalFichas(page)).toBe(3);
   expect(Math.abs((await lugar(page, 110)) - antesDeAnadir)).toBeLessThanOrEqual(2);
   await sinAvisoDeCierre(page);
   // «Ver en el lote» es la navegación expresa.
@@ -121,7 +121,7 @@ test('seleccionar todo abarca lo no pintado de la vista; eliminar en bloque y un
   // Una ya añadida al lote: al eliminarla de la revisión su ficha se queda.
   await publicacion(page, 4).getByRole('button', { name: 'Añadir esta publicación al lote' }).click();
   await expect(avanceChat(page)).toHaveCount(0, { timeout: 60000 });
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   // Una sola: eliminar y deshacer.
   await publicacion(page, 5).getByRole('button', { name: 'Eliminar la publicación 5 de esta revisión' }).click();
   await expect(publicacion(page, 5)).toHaveCount(0);
@@ -140,7 +140,7 @@ test('seleccionar todo abarca lo no pintado de la vista; eliminar en bloque y un
   await barra(page).getByRole('button', { name: `Eliminar seleccionadas (${calzado})` }).click();
   await expect(seccion(page).locator('.importador-chat-grupo')).toHaveCount(0);
   await expect(barra(page)).toContainText(`${calzado} publicaciones eliminadas de esta revisión. Una ya estaba en el lote: sus fichas y fotos se quedan en el lote`);
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   await expect(vista(page, 'Por revisar')).toContainText('(1)');
   // Se conserva al recargar y recuperar el mismo borrador.
   await esperarGuardadoLocal(page);
@@ -151,7 +151,7 @@ test('seleccionar todo abarca lo no pintado de la vista; eliminar en bloque y un
   await cargarChat(page, exportacion('grande', x.texto, x.archivos).zip);
   await verVista(page, 'Calzado');
   await expect(seccion(page).locator('.importador-chat-grupo')).toHaveCount(0);
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   // Deshacer devuelve las publicaciones con sus decisiones («Incluir» de la 3).
   await barra(page).getByRole('button', { name: 'Deshacer la eliminación' }).click();
   await expect(vista(page, 'Calzado')).toContainText(`(${calzado})`);
@@ -179,7 +179,7 @@ test('solo zapatillas: bolsos y reloj en «Excluidos», lo dudoso espera, la pro
   await verVista(page, 'Por revisar');
   await publicacion(page, 53).getByRole('button', { name: 'Añadir esta publicación al lote' }).click();
   await expect(publicacion(page, 53).locator('.importador-chat-bloqueos')).toContainText('Confirma que es una zapatilla');
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   await expect(importador(page).locator('.importador-ficha .importador-color')).toHaveCount(1); // solo la ficha vacía de siempre
   // Excluir a mano y restaurar.
   await publicacion(page, 53).getByRole('button', { name: 'Excluir la publicación 53: no es una zapatilla' }).click();

@@ -510,7 +510,9 @@ for (const [ancho, alto] of [[360, 560], [390, 844]]) {
 
     // «Cambiar estado»: las seis acciones ordenadas, todas a la vista y cómodas.
     await accion(page, 'Cambiar estado').click();
-    await expect(accion(page, 'Cambiar estado')).toHaveAttribute('aria-expanded', 'true');
+    // Etapa 24: abierta en celular, solo las seis acciones y una cabecera mínima con «Volver».
+    await expect(accion(page, 'Cambiar estado')).toBeHidden();
+    await expect(accion(page, 'Volver')).toBeVisible();
     for (const def of Object.values(ACCIONES)) {
       const b = accion(page, def.boton);
       await expect(b).toBeInViewport({ ratio: 1 });

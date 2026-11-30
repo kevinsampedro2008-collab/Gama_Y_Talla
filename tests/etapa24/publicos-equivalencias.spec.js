@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test, expect } from '@playwright/test';
 import {
-  crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, DIR24,
+totalFichas, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, DIR24,
   seccion, verVista, casilla, cargarChat, avanceChat, contarEscrituras, propios, elegirProveedor, novedades, abrirLoteNuevo, memoria, radioPublico
 } from './ayudas24.js';
 
@@ -80,7 +80,7 @@ for (const [x, y] of [['HOMBRE', 'DAMA'], ['HOMBRE', 'UNISEX'], ['DAMA', 'UNISEX
     await importador(page).getByRole('button', { name: /^Seleccionar todo:/ }).click();
     await importador(page).locator('#imp-chat-anadir-seleccion').click();
     await expect(avanceChat(page)).toHaveCount(0, { timeout: 120000 });
-    await expect(fichas(page)).toHaveCount(2);
+    await expect.poll(() => totalFichas(page)).toBe(2);
     await expect(ficha(page, 0).locator('.importador-color')).toHaveCount(2);
     await expect(radioPublico(ficha(page, 0), NOMBRE[x])).toBeChecked();
     await expect(radioPublico(ficha(page, 1), NOMBRE[y])).toBeChecked();
@@ -100,7 +100,7 @@ test('una unión válida con el público al principio desconocido: una ficha de 
   await importador(page).getByRole('button', { name: /^Seleccionar todo:/ }).click();
   await importador(page).locator('#imp-chat-anadir-seleccion').click();
   await expect(avanceChat(page)).toHaveCount(0, { timeout: 120000 });
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   await expect(ficha(page, 0).locator('.importador-color')).toHaveCount(3);
   await expect(radioPublico(ficha(page, 0), 'Hombre')).toBeChecked();
   expect(ruido(problemas)).toEqual([]);
@@ -116,7 +116,7 @@ test('decisiones antiguas contradictorias: una unión recuperada de un respaldo 
   await casilla(pub(page, 1), 'Seleccionar').check();
   await importador(page).locator('#imp-chat-anadir-seleccion').click();
   await expect(avanceChat(page)).toHaveCount(0, { timeout: 60000 });
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   await page.waitForTimeout(800);
   // Respaldo con una unión antigua que junta las tres (Hombre y Dama).
   await importador(page).locator('#importador-ver-borradores').click();
@@ -147,7 +147,7 @@ test('decisiones antiguas contradictorias: una unión recuperada de un respaldo 
   await expect(modelo(page, nombre('HOMBRE')).locator('.importador-chat-modelo-cuenta')).toContainText('2 publicaciones → 1 ficha');
   await expect(pub(page, 3)).not.toContainText('Agrupada por modelo');
   // La ficha ya creada no se toca para «repararla».
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   await expect(radioPublico(ficha(page, 0), 'Hombre')).toBeChecked();
   await aviso.getByRole('button', { name: 'Quitar esa unión' }).click();
   await expect(modelos(page).locator('#imp-chat-contradicciones')).toHaveCount(0);
@@ -296,5 +296,5 @@ test('la base local se actualiza desde la versión 3 sin perder nada y con el al
     await B.guardarModelos('x', { poner: [{ id: 'm-1', proveedor: 'perfil:p' }] });
     return { version: db.version, asociaciones: (await B.leerMemoria('x')).asociaciones, mensajes: await B.leerMensajes('x'), modelos: await B.leerModelos('x'), otro: await B.leerModelos('y') };
   });
-  expect(r).toEqual({ version: 4, asociaciones: [{ id: '2' }], mensajes: [{ id: 'm', n: 1 }], modelos: [{ id: 'm-1', proveedor: 'perfil:p' }], otro: [] });
+  expect(r).toEqual({ version: 5, asociaciones: [{ id: '2' }], mensajes: [{ id: 'm', n: 1 }], modelos: [{ id: 'm-1', proveedor: 'perfil:p' }], otro: [] });
 });

@@ -8,7 +8,7 @@
 import { test, expect } from '@playwright/test';
 import path from 'node:path';
 import {
-  crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, DIR24, recargar, esperarGuardadoLocal,
+totalFichas, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, DIR24, recargar, esperarGuardadoLocal,
   seccion, publicacion, verVista, anadir, pieChat, cargarChat, marcar, anadirAlLote, avanceChat, contarEscrituras, propios, abrirImportador
 } from './ayudas24.js';
 
@@ -97,7 +97,7 @@ test('11 fotos y tres recuperables: solo cabe una; las demás siguen pendientes 
   await expect(pieChat(page)).toContainText(`Se alcanzó el máximo de ${MAXIMO} fotos por color`);
   await expect(pieChat(page)).not.toContainText('Fotos añadidas');
   // Nada de colores o zapatillas nuevas para acomodarlas, y nada que ofrecer mientras no haya espacio.
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   await expect(color(ficha(page, 0), 0)).toBeVisible();
   await expect(ficha(page, 0).locator('.importador-color')).toHaveCount(1);
   await expect(completar(page)).toHaveCount(0);
@@ -153,7 +153,7 @@ test('galería llena con archivos pendientes: no entra ninguna, se explica, y el
 test('el espacio es de cada color: uno lleno deja fuera lo suyo y el otro recibe todas las suyas', async ({ page }) => {
   const { problemas, e } = await entrar(page);
   await prepararParcial(page, 2);
-  await expect(fichas(page)).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   await completarA(page, 11);
   await expect(fotosDe(page, 1)).toHaveCount(0);
   // 1 del primer color (11 + 1 = 12) y las 6 del segundo (0 + 6): el límite no se comparte.
@@ -165,7 +165,7 @@ test('el espacio es de cada color: uno lleno deja fuera lo suyo y el otro recibe
   await expect(fotosDe(page, 1)).toHaveCount(6);
   await expect(notaColor(page, 0)).toContainText('2 fotografías del chat están por añadir');
   await expect(notaColor(page, 1)).toHaveCount(0);
-  await expect(fichas(page)).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   expect([e.subir, e.guardar]).toEqual([0, 0]);
   expect(propios(problemas)).toEqual([]);
 });

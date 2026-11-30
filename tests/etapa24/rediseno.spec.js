@@ -139,7 +139,7 @@ test('secciones y acciones contextuales: añadir en la revisión, guardar en el 
   expect(ruido(problemas)).toEqual([]);
 });
 
-test('lote: con muchos colores, uno abierto; lo escrito se conserva al cambiar de color y un error abre el color y su campo', async ({ page }) => {
+test('lote: todos los colores a la vista como tarjetas; lo escrito se conserva y un error lleva al color y a su campo', async ({ page }) => {
   const problemas = await entrarAlPanel(page, admin, { seguirVistas: false });
   const e = contarEscrituras(page);
   await abrirTalCual(page);
@@ -150,29 +150,24 @@ test('lote: con muchos colores, uno abierto; lo escrito se conserva al cambiar d
   await expect(avanceChat(page)).toHaveCount(0, { timeout: 120000 });
   await nav(page, 'Lote').click(); // añadir no navega: las fichas están en la vista «Lote»
   const f = ficha(page, 0);
+  // Etapa 24: los cinco colores a la vista, cada uno con su tarjeta completa (nada plegado ni selector).
   await expect(f.locator('.importador-color')).toHaveCount(5);
-  await expect(f.locator('.importador-color.es-plegado')).toHaveCount(4);
-  await expect(f.locator('.importador-color.es-plegado').first()).toContainText('BLANCO');
+  await expect(f.locator('.importador-color.es-plegado')).toHaveCount(0);
+  await expect(color(f, 1).locator('.importador-color-resumen-nombre')).toHaveText('BLANCO');
   await elegirCategoria(f, 'URBANAS');
-  // Venta en los colores 1, 2, 4 y 5 (abriendo cada uno); el 3 queda sin venta.
-  for (const n of [0, 1, 3, 4]) {
-    if (n) await f.getByRole('button', { name: new RegExp(`^Abrir el color ${n + 1},`) }).click();
-    await color(f, n).getByLabel(/^Precio de venta/).fill(String(150000 + n));
-  }
-  // Lo escrito en el color 1 sigue ahí al volver a abrirlo.
-  await f.getByRole('button', { name: /^Abrir el color 1,/ }).click();
+  // Venta en los colores 1, 2, 4 y 5; el 3 queda sin venta.
+  for (const n of [0, 1, 3, 4]) await color(f, n).getByLabel(/^Precio de venta/).fill(String(150000 + n));
   await expect(color(f, 0).getByLabel(/^Precio de venta/)).toHaveValue('150000');
+  await expect(color(f, 4).locator('.importador-color-resumen-precio')).toHaveText('$ 150.004');
   await page.waitForTimeout(400);
-  // Guardar: el error del color 3 (plegado) lo abre y enfoca su campo; nada se envía.
+  // Guardar: el error del color 3 lleva a su campo y lo enfoca; nada se envía.
   await importador(page).getByRole('button', { name: /^Guardar lote como oculto/ }).click();
-  await expect(color(f, 2)).not.toHaveClass(/es-plegado/);
   await expect(color(f, 2).getByLabel(/^Precio de venta/)).toBeFocused();
-  await expect(color(f, 0)).toHaveClass(/es-plegado/);
   expect([e.guardar, e.subir]).toEqual([0, 0]);
   expect(ruido(problemas)).toEqual([]);
 });
 
-test('editor: doce colores sin doce formularios; un error en un color plegado lo abre y enfoca su campo', async ({ page }) => {
+test('editor: doce colores a la vista como tarjetas; un error lleva al color y enfoca su campo', async ({ page }) => {
   const problemas = await entrarAlPanel(page, admin, { seguirVistas: false });
   const e = contarEscrituras(page);
   await page.locator('#boton-nuevo').click();
@@ -192,14 +187,14 @@ test('editor: doce colores sin doce formularios; un error en un color plegado lo
     await nombre(i).fill(`COLOR ${i + 1}`);
   }
   await expect(variantes).toHaveCount(12);
-  await expect(editor.locator('.editor-variante.es-plegada')).toHaveCount(11); // solo el último abierto
-  // Lo escrito sigue al volver a un color.
-  await editor.locator('#ed-colores-selector').getByRole('button', { name: 'Abrir el color ROJO' }).click();
-  await expect(editor.locator('#ed-colores-selector')).toContainText('Color 3 de 12 · ROJO');
+  // Etapa 24: todos a la vista (nada plegado ni selector), cada uno con su resumen.
+  await expect(editor.locator('.editor-variante.es-plegada')).toHaveCount(0);
+  await expect(editor.locator('#ed-colores-selector')).toHaveCount(0);
+  await expect(variantes.nth(2).locator('.editor-variante-resumen .importador-color-resumen-nombre')).toHaveText('ROJO');
   await expect(nombre(2)).toHaveValue('ROJO');
-  // Guardar: el color 2 (plegado, sin nombre) se abre con su campo enfocado y marcado.
+  // Guardar: el color 2 (sin nombre) lleva a su campo, enfocado y marcado.
   await editor.locator('#editor-guardar').click();
-  await expect(variantes.nth(1)).not.toHaveClass(/es-plegada/);
+
   await expect(nombre(1)).toBeFocused();
   await expect(nombre(1)).toHaveAttribute('aria-invalid', 'true');
   expect([e.guardar, e.subir]).toEqual([0, 0]);

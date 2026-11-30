@@ -8,7 +8,7 @@
  */
 import { test, expect } from '@playwright/test';
 import {
-  crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, recargar, esperarGuardadoLocal,
+totalFichas, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, entrarAlPanel, importador, ficha, color, fichas, limpiar24, prepararJpg, chat, nombreFoto, exportacion, recargar, esperarGuardadoLocal,
   seccion, publicacion, verVista, casilla, anadir, pieChat, cargarChat, marcar, anadirAlLote, avanceChat, contarEscrituras, propios, elegirCategoria,
   novedades, novedad, elegirProveedor, aplicar, abrirImportador, productos24
 } from './ayudas24.js';
@@ -132,7 +132,7 @@ test('reconectar la misma exportación conserva decisiones, fichas y fotos ya a�
   await esperarTono(page, 2, 1);
   await marcar(page, 1);
   await anadirAlLote(page);
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   await expect(color(ficha(page, 0), 0).locator('.editor-foto')).toHaveCount(1);
   await publicacion(page, 2).getByRole('button', { name: 'Sí, van con esta descripción' }).click();
   await publicacion(page, 2).getByRole('button', { name: 'Otro color de la misma zapatilla', exact: true }).click();
@@ -142,7 +142,7 @@ test('reconectar la misma exportación conserva decisiones, fichas y fotos ya a�
   await cargarChat(page, x.zip);
   await expect(pieChat(page)).toContainText('Es la misma exportación que estabas revisando');
   await verVista(page, 'Todas');
-  await expect(fichas(page)).toHaveCount(1);
+  await expect.poll(() => totalFichas(page)).toBe(1);
   await expect(color(ficha(page, 0), 0).locator('.editor-foto')).toHaveCount(1);
   await expect(publicacion(page, 1)).toContainText('En el lote');
   await expect(casilla(publicacion(page, 2), 'Incluir en el lote')).toBeChecked();
@@ -150,7 +150,7 @@ test('reconectar la misma exportación conserva decisiones, fichas y fotos ya a�
   await esperarTono(page, 2, 1);
   // Y se puede seguir: la segunda publicación se añade con sus decisiones.
   await anadirAlLote(page);
-  await expect(fichas(page)).toHaveCount(2);
+  await expect.poll(() => totalFichas(page)).toBe(2);
   // Las dos fotos eran otros colores de la misma zapatilla: dos colores con una foto cada uno.
   await expect(ficha(page, 1).locator('.importador-color')).toHaveCount(2);
   await expect(ficha(page, 1).locator('.editor-foto')).toHaveCount(2);

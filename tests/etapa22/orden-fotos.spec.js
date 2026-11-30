@@ -13,7 +13,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  entorno, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, servicio, entrarAlPanel, abrirImportador, importador, ficha, fichas, color,
+totalFichas, entorno, crearUsuario, borrarUsuario, hacerAdmin, quitarAdmin, servicio, entrarAlPanel, abrirImportador, importador, ficha, fichas, color,
   recargar, esperarGuardadoLocal, pegarVarias, prepararFotos20, revisarDisposicion, capturar
 } from '../etapa20/ayudas20.js';
 
@@ -51,7 +51,7 @@ async function prepararFichas(page, n) {
   const mensajes = Array.from({ length: n }, (_, i) => `🔥${MARCAS[i % 5]} Orden${i + 1} P22🔥\n${i % 2 ? 'Dama' : 'Hombre'} $${100 + i}.000\n40 al 42 Euro ✅\nColor: TONO${i + 1}\n\nPedidos al +57 3000000000`);
   const s = await pegarVarias(page, mensajes.join('\n\n'));
   await s.getByRole('button', { name: `Crear ${n} publicaciones` }).click();
-  await expect(fichas(page)).toHaveCount(n);
+  await expect.poll(() => totalFichas(page)).toBe(n);
 }
 // «Asignar fotos por lote» abre el selector del sistema; se responde con estos archivos EN ESTE ORDEN.
 async function recibir(page, archivos) {

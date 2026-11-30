@@ -114,9 +114,9 @@ test('editor: zapatilla nueva y con doce colores', async ({ page }) => {
   const colores = page.locator('#editor .editor-variante');
   await expect(colores).toHaveCount(12);
   for (let i = 0; i < 12; i += 1) {
-    const v = colores.nth(i);
-    if (!(await v.locator('input[id$="-color"]').first().isVisible())) await page.locator('#ed-colores-selector .importador-color-chip').nth(i).click();
+    const v = colores.nth(i); // etapa 24: todos los colores a la vista
     await v.locator('input[id$="-color"]').first().fill(nombres[i]);
+
   }
   for (const [w, h] of TAMANOS) {
     await page.setViewportSize({ width: w, height: h });

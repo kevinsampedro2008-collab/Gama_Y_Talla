@@ -20,6 +20,7 @@
   <!-- Configuración local (no versionada): ver config.ejemplo.js y LEEME.md. -->
   <script src="config.js" defer></script>
   <script src="admin.js" defer></script>
+  <script src="desplazamiento.js" defer></script>
   <script src="fotos.js" defer></script>
   <!-- Etapa 24: duración de la publicación (tablero, editor e importador). -->
   <script src="plazo.js" defer></script>
@@ -39,6 +40,8 @@
   <script src="leer-zip.js" defer></script>
   <script src="exportacion-chat.js" defer></script>
   <script src="importar-chat.js" defer></script>
+  <!-- Etapa 24: «Sugerir colores» (mensaje, memoria de fotos exactas y análisis local de la foto). Sin dependencias. -->
+  <script src="sugerir-colores.js" defer></script>
   <script src="importador.js" defer></script>
 </head>
 <body>
@@ -227,7 +230,13 @@
             <button class="boton boton-secundario boton-compacto" id="boton-ver-seleccion" type="button" data-accion="ver-seleccion" aria-expanded="false" aria-controls="seleccion-detalle">Ver selección</button>
             <button class="boton boton-principal boton-compacto" id="boton-cambiar-estado" type="button" data-accion="cambiar-estado" aria-expanded="false" aria-controls="barra-acciones-botones">Cambiar estado</button>
           </div>
+          <!-- Etapa 24: en celular, con las acciones abiertas, solo esta cabecera mínima y las seis acciones. -->
+          <div class="barra-acciones-volver" id="barra-acciones-volver">
+            <p class="barra-acciones-volver-texto" id="acciones-resumen"></p>
+            <button class="boton boton-secundario boton-compacto" id="boton-volver-acciones" type="button" data-accion="cerrar-acciones">Volver</button>
+          </div>
           <div class="barra-acciones-botones" id="barra-acciones-botones" role="group" aria-label="Cambiar el estado de las tallas seleccionadas">
+
             <button class="boton boton-principal boton-compacto" type="button" data-accion="proveedor">Confirmó el proveedor</button>
             <button class="boton boton-secundario boton-compacto" type="button" data-accion="publicacion">Nueva publicación</button>
             <button class="boton boton-secundario boton-compacto" type="button" data-accion="agotada">Marcar agotada</button>
@@ -282,12 +291,17 @@
             <p class="editor-codigo">Lote de publicaciones</p>
             <h2 class="editor-titulo" id="importador-titulo" tabindex="-1">Importar desde WhatsApp</h2>
             <p class="editor-nota importador-descripcion" id="importador-descripcion">Pega las publicaciones y añade sus fotos. Se guardan como borrador solo en este navegador (se pierde si borras sus datos) y llegan al catálogo con «Guardar lote como oculto».</p>
+            <!-- Etapa 24: con la cabecera recogida, el título breve con la vista actual. -->
+            <p class="importador-cabecera-breve" id="importador-cabecera-breve" tabindex="-1"><span class="importador-cabecera-app">Importador · </span><span id="importador-cabecera-vista"></span></p>
           </div>
           <button class="boton boton-secundario boton-compacto editor-cerrar" type="button" data-imp="cerrar" aria-label="Cerrar el importador">Cerrar</button>
-          <!-- Etapa 20: estado del borrador local («Guardando…», «Guardado en este navegador», errores). Rediseño: en su propia fila. -->
-          <div class="importador-local" id="importador-local"></div>
           <!-- Rediseño: secciones del importador (Importar · Revisar · Lote · Novedades); fuera del área que se desplaza. -->
           <nav class="importador-nav" id="importador-nav" aria-label="Secciones del importador" hidden></nav>
+          <!-- Etapa 20: estado del borrador local («Guardando…», «Guardado en este navegador», errores). Etapa 24: debajo de
+               las vistas, en la misma fila que «Recoger cabecera» (no añade altura). -->
+          <div class="importador-local" id="importador-local"></div>
+          <!-- Etapa 24: recoger o ampliar la cabecera (solo presentación: no toca el lote ni el borrador). -->
+          <button class="importador-cabecera-alternar" id="importador-cabecera-alternar" type="button" data-imp="cabecera" aria-expanded="true" aria-controls="importador-nav importador-local" aria-label="Recoger cabecera" title="Recoger cabecera"><span class="importador-cabecera-flecha" aria-hidden="true"></span><span class="importador-cabecera-texto">Recoger</span></button>
         </header>
         <div class="editor-cuerpo" id="importador-cuerpo"></div>
         <footer class="editor-pie">
@@ -306,6 +320,8 @@
               <button class="boton boton-principal boton-compacto" type="button" data-imp="descartar">Descartar el lote</button>
             </div>
           </div>
+          <!-- Etapa 24: en «Lote», a la izquierda de «Guardar lote»: «Ficha 1», «Ficha 2»… y «Más fichas». -->
+          <nav class="importador-fichas-nav" id="importador-fichas-nav" aria-label="Fichas del lote" hidden></nav>
           <div class="editor-botones" id="importador-botones">
             <button class="boton boton-secundario" type="button" data-imp="cerrar-pie">Cerrar</button>
             <button class="boton boton-principal" type="submit" data-imp="guardar" id="importador-guardar">Guardar lote como oculto</button>

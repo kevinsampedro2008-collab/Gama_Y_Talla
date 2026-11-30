@@ -65,6 +65,7 @@
         memoria = { ambito, proveedores: m.proveedores.map(I().proveedorLimpio).filter(Boolean), asociaciones: m.asociaciones.map(I().asociacionLimpia).filter(Boolean), historial: m.historial.map(I().historialLimpio).filter(Boolean), modelos: [] };
         versionMemoria += 1;
         await recargarModelos();
+        await recargarColores({ repintar: false });
       } catch { errorMemoria = "No pudimos leer la memoria de reconocimiento de este navegador: las entradas se resuelven a mano."; }
       ctx.cambio();
     }
@@ -1115,7 +1116,7 @@
       const acciones = filaBotones();
       const exportar = boton("Exportar memoria", "nov-memoria-exportar");
       // Con la lectura de equivalencias fallida se deja pulsar: vuelve a intentarlo y explica por qué no se exporta.
-      if (!total && !memoria.historial.length && !memoria.modelos.length && !lecturaModelos.fallo) exportar.setAttribute("aria-disabled", "true");
+      if (!total && !memoria.historial.length && !memoria.modelos.length && !lecturaModelos.fallo && !coloresGuardados) exportar.setAttribute("aria-disabled", "true");
       const importar = nodo("label", "boton boton-secundario boton-compacto importador-importar", "Importar memoria");
       const archivo = nodo("input");
       archivo.type = "file";
@@ -1150,6 +1151,10 @@
         caja.append(nodo("p", "", importada.otra
           ? `Es la memoria de otro proyecto o usuario: sus zapatillas no son las de este catálogo. Se importan ${n === 1 ? "1 relación" : `${n} relaciones`} «por vincular» (hay que buscarlas y confirmarlas); no se usan solas y su historial no se importa.`
           : `Se añaden ${n === 1 ? "1 relación" : `${n} relaciones`} y ${importada.datos.historial.length} registros de historial. Lo que ya tienes no se borra.`));
+        // Etapa 24: nombres de color confirmados para una foto exacta. Solo se añaden; si otro nombre ya está para la misma
+        // foto, quedan los dos y «Sugerir colores» lo muestra como conflicto (no elige ninguno).
+        const nc = importada.datos.colores?.length || 0;
+        if (nc) caja.append(nodo("p", "campo-ayuda", `Trae ${nc === 1 ? "1 nombre de color confirmado" : `${nc} nombres de color confirmados`} para fotos exactas: se añaden los que no tengas. Si una foto ya tiene otro nombre, se conservan los dos y «Sugerir colores» te pedirá elegir.`));
         const importarB = boton(importada.otra ? "Importar por vincular" : "Importar", "nov-memoria-importar", "boton boton-principal boton-compacto");
         if (importada.pendiente) {
           // Sin poder leer las de este navegador no se sabe qué es nuevo ni qué choca: no se importa nada todavía.
@@ -1776,6 +1781,26 @@
     }
 
     // ------------------------------------------------------------------ respaldo de la memoria
+    /* Etapa 24: nombres de color confirmados («Sugerir colores»), leídos AHORA. { ok, lista }: un fallo no es una lista
+       vacía (no se exporta ni se compara con ella). */
+    async function leerColoresAhora() {
+      if (!memoria.ambito || !ctx.almacenOk() || !almacen().leerColores) return { ok: false, lista: [] };
+      try {
+        const limpio = window.GamaTallaSugerirColores?.recuerdoLimpio;
+        if (!limpio) return { ok: false, lista: [] };
+        return { ok: true, lista: (await almacen().leerColores(memoria.ambito)).map(limpio).filter(Boolean) };
+      } catch { return { ok: false, lista: [] }; }
+    }
+    /* Cuántos nombres de color confirmados hay (para no desactivar «Exportar memoria» cuando solo hay esos). Lo llama
+       también «Sugerir colores» al recordar nombres. Un fallo cuenta como «puede haberlos». */
+    let coloresGuardados = 0;
+    async function recargarColores({ repintar: pintarDespues = true } = {}) {
+      const ambito = memoria.ambito;
+      const l = await leerColoresAhora();
+      if (memoria.ambito !== ambito) return;
+      coloresGuardados = l.ok ? l.lista.length : -1;
+      if (pintarDespues && $("#imp-memoria")?.open) repintar();
+    }
     async function exportarMemoria() {
       // Las equivalencias se escriben desde la revisión del chat: se leen ahora. Sin poder leerlas, el respaldo estaría
       // incompleto: no se descarga nada (ni con la lista vacía ni con una lista anterior).
@@ -1785,13 +1810,22 @@
         repintar();
         return;
       }
-      const m = { proveedores: memoria.proveedores, asociaciones: memoria.asociaciones, historial: memoria.historial, modelos: leidas.lista };
+      // Lo mismo con los nombres de color confirmados: sin poder leerlos, no se descarga un respaldo incompleto.
+      const colores = await leerColoresAhora();
+      if (!colores.ok) {
+        avisar("No se exportó la memoria: no pudimos leer los nombres de color confirmados de este navegador, y un respaldo sin ellos estaría incompleto. Vuelve a intentarlo; si sigue fallando, recarga la página.", "aviso");
+        repintar();
+        return;
+      }
+      const m = { proveedores: memoria.proveedores, asociaciones: memoria.asociaciones, historial: memoria.historial, modelos: leidas.lista, colores: colores.lista };
       const i = memoria.ambito.lastIndexOf("|");
       const d = new Date();
       const dos = (n) => String(n).padStart(2, "0");
       ctx.descargar(I().empaquetarMemoria({ ambito: { proyecto: memoria.ambito.slice(0, i), usuario: memoria.ambito.slice(i + 1) }, ...m }), `memoria-inventario-${d.getFullYear()}${dos(d.getMonth() + 1)}${dos(d.getDate())}.json`);
       const nEq = memoria.modelos.length;
-      avisar(`Memoria exportada (relaciones, historial${nEq ? ` y ${nEq === 1 ? "1 equivalencia de nombres" : `${nEq} equivalencias de nombres`}` : ""}, sin fotos). Los borradores se exportan aparte.`);
+      const nCo = colores.lista.length;
+      coloresGuardados = nCo;
+      avisar(`Memoria exportada (relaciones, historial${nEq ? ` y ${nEq === 1 ? "1 equivalencia de nombres" : `${nEq} equivalencias de nombres`}` : ""}${nCo ? `${nEq ? "," : ""} con ${nCo === 1 ? "1 nombre de color confirmado" : `${nCo} nombres de color confirmados`}` : ""}, sin fotos). Los borradores se exportan aparte.`);
       repintar();
     }
     async function leerArchivoMemoria(archivo) {
@@ -1900,10 +1934,18 @@
           await almacen().guardarModelos(memoria.ambito, { poner, quitar });
           almacen().avisar({ tipo: "modelos", ambito: memoria.ambito });
         }
+        // Etapa 24: nombres de color confirmados. Solo se añaden los que no estaban (nunca se sustituye uno local).
+        let nCo = 0;
+        if (datos.colores?.length) {
+          nCo = await almacen().guardarColores(memoria.ambito, { poner: datos.colores });
+          almacen().avisar({ tipo: "colores", ambito: memoria.ambito, de: "" });
+          await recargarColores({ repintar: false });
+        }
         await recargarModelos();
         ctx.recargarEquivalencias?.();
         const eq = poner.length ? ` y ${poner.length === 1 ? "1 equivalencia de nombres" : `${poner.length} equivalencias de nombres`}` : "";
-        avisar(`Memoria importada: ${asociaciones.length === 1 ? "1 relación" : `${asociaciones.length} relaciones`}${otra ? " por vincular" : ` y ${datos.historial.length} registros de historial`}${eq}. El catálogo no cambió.`);
+        const co = nCo ? `, con ${nCo === 1 ? "1 nombre de color confirmado" : `${nCo} nombres de color confirmados`}` : "";
+        avisar(`Memoria importada: ${asociaciones.length === 1 ? "1 relación" : `${asociaciones.length} relaciones`}${otra ? " por vincular" : ` y ${datos.historial.length} registros de historial`}${eq}${co}. El catálogo no cambió.`);
         importada = null;
       } catch { avisar("No se pudo importar la memoria en este navegador (falta espacio o está bloqueado). Revisa qué quedó antes de volver a importarla.", "aviso"); }
       refrescarTodo();
@@ -2215,7 +2257,7 @@
     }
 
     return Object.freeze({
-      cargarMemoria, recuperarAlmacen, reconocerFoto, nombreProveedor, recargarModelos, abierto, abrirSeccion, pintar, repintar, repintarLuego, repintarFichas, proveedorActual, catalogo, resolverFila, fichaResuelta, erroresFicha, porAplicar, asegurar, nombreDestino, pintarRecordarColor, trasCrear, identidadDe, alCambiarFotos,
+      cargarMemoria, recuperarAlmacen, reconocerFoto, nombreProveedor, recargarModelos, recargarColores, abierto, abrirSeccion, pintar, repintar, repintarLuego, repintarFichas, proveedorActual, catalogo, resolverFila, fichaResuelta, erroresFicha, porAplicar, asegurar, nombreDestino, pintarRecordarColor, trasCrear, identidadDe, alCambiarFotos,
       alClic, alEscribir, alIntro, alAlternar, normalizar, restaurarFotos, adaptar, fotosPendientes, pendientes, limpiarSubidas, pdfBloqueado, olvidarEntradasPdf,
       decidir: (id, modo) => { const e = entradaPorId(id); Object.assign(decision(id), { modo, producto: "", variante: "", confirmada: false, sel: null, contexto: e ? contextoDe(e, null, null) : null }); },
       decidida: (id) => MODOS.includes(lote()?.inventario?.entradas?.[id]?.modo)
