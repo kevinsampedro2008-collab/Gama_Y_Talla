@@ -1,7 +1,11 @@
 # Esquema de catálogo y disponibilidad · Etapas 13 a 16
 
 Validado en **PostgreSQL 17.11** (contenedor local desechable, la misma versión mayor
-que usa Supabase por omisión). Nada de esto está aplicado en producción.
+que usa Supabase por omisión).
+
+**Estado en el proyecto real `gama-talla-dev`:** **las 18 migraciones aplicadas**. Las 16 primeras (hasta
+`20261117010000`) se comprobaron por lectura el 2026-12-01; `20261126010000_plazo_publicacion` y
+`20261128010000_plazo_decimal` se aplicaron el **2026-12-01 a las 21:42 UTC** (ver «Orden de activación remota»).
 
 ## Idea central
 
@@ -71,7 +75,7 @@ para que **ningún rol de aplicación necesite permiso sobre la secuencia**.
   no se tocan.
 - Renombrar no cambia existencias, estados, fechas ni vigencias de las tallas, ni las rutas de
   las fotos (dependen de los UUID). El historial registra los códigos anteriores.
-- **Solo aplicada y probada en local.** Su aplicación remota queda pendiente de revisión.
+- **Aplicada en `gama-talla-dev`** (comprobado por lectura el 2026-12-01).
 
 ### Público y muestras de color (migración `20261108040000`, etapa 16.3)
 
@@ -89,6 +93,7 @@ para que **ningún rol de aplicación necesite permiso sobre la secuencia**.
   comprueba la columna `publico` y, con un esquema anterior, bloquea esas opciones y lo avisa.
 - Los productos existentes quedan sin clasificar y sin muestra. No toca existencias, vigencias,
   fotos, códigos ni claves del carrito.
+- **Aplicada en `gama-talla-dev`** (comprobado por lectura el 2026-12-01).
 
 ### Público obligatorio con Unisex (migración `20261109010000`, etapa 17)
 
@@ -105,7 +110,7 @@ para que **ningún rol de aplicación necesite permiso sobre la secuencia**.
 - `catalogo_publico` no cambia. Pruebas: `supabase/pruebas/92_publico_obligatorio.sql` y, desde las
   14 migraciones anteriores, `supabase/pruebas/reproducir/datos_previos_17.sql` +
   `verificar_migracion_17.sql`.
-- **Solo aplicada y probada en local.** Su aplicación remota queda pendiente de revisión.
+- **Aplicada en `gama-talla-dev`** (comprobado por lectura el 2026-12-01).
 
 ### Círculo o foto para cada color (migración `20261117010000`, etapa 18)
 
@@ -126,8 +131,8 @@ para que **ningún rol de aplicación necesite permiso sobre la secuencia**.
 - **Aplicada en `gama-talla-dev` el 2026-11-17** (16 migraciones, auditoría 0 filas). Respaldo previo
   (paquete del catálogo, esquema e inventario de Storage) y comparación antes/después en
   `Documents\Revisiones_Gama_Talla\respaldo_remoto_previo_18_20261117`: filas, códigos, claves,
-  fotos, vigencias y objetos idénticos; los 4 colores existentes quedaron en `circulo`.
-- **Solo aplicada y probada en local.** Su aplicación remota queda pendiente de revisión.
+  fotos, vigencias y objetos idénticos; los 4 colores existentes quedaron en `circulo`. Vuelto a
+  comprobar por lectura el 2026-12-01.
 
 ## Formato de las tallas (migración `20261107030000`)
 
@@ -496,7 +501,8 @@ aceptadas y `DELETE` del administrador en `tallas`.
   con ella (columnas al final o ignoradas). El panel nuevo sin ella bloquea la duración con un aviso y no programa nada.
   Pruebas: `supabase/pruebas/94_plazo_publicacion.sql` (y los inventarios de 40, 60, 93, `auditar_funciones.sql` y
   `50_postgrest_local.mjs` actualizados).
-- **Solo aplicada y probada en local.** Su aplicación en el proyecto real queda pendiente de autorización.
+- **Aplicada en `gama-talla-dev` el 2026-12-01** (21:42 UTC), con respaldo previo verificado. Ver «Orden de activación
+  remota».
 
 ### Duración con días decimales (migración `20261128010000`, etapa 24)
 
@@ -521,13 +527,25 @@ aceptadas y `DELETE` del administrador en `tallas`.
 - **Compatibilidad:** la tienda no cambia (solo lee `publicado_hasta`). Un panel anterior lee números y envía enteros; si
   abre una zapatilla con 2.5 días la presenta como «sin vencimiento» en su campo, pero no la cambia mientras no toque la
   duración. El panel nuevo contra un servidor sin esta migración admite solo enteros y lo explica.
-- **Solo aplicada y probada en local.** Su aplicación en el proyecto real queda pendiente de autorización.
+- **Aplicada en `gama-talla-dev` el 2026-12-01** (21:42 UTC), después de `20261126010000`. Ver «Orden de activación
+  remota».
 
-**Orden de activación remota (pendiente de autorización).** En este documento constan como «solo aplicadas y probadas en
-local» `20261108030000`, `20261108040000`, `20261109010000`, `20261117010000`, `20261126010000` y `20261128010000`. Antes de
-activar nada, comprobar en el proyecto real cuáles ya están registradas; las que falten se aplican **en el orden de su
-nombre** (cada una exige las anteriores; `20261128010000` exige `20261126010000`). Después: la auditoría
-`auditar_funciones.sql` (cero filas) y el Security Advisor (`20261128010000` ya pide a PostgREST recargar el esquema).
+**Orden de activación remota (aplicada el 2026-12-01).** `20261108030000`, `20261108040000`, `20261109010000` y
+`20261117010000` ya estaban aplicadas (comprobado por lectura). `20261126010000` y `20261128010000` se aplicaron **en ese
+orden** el 2026-12-01 entre las 21:42:37 y las 21:42:47 UTC con
+`npx --yes supabase@3.0.0 db push --skip-vault --yes --remote=mwhiusocfdwzxnzenfsz`, tras un `--dry-run` que proponía
+solo esas dos (sin semillas, roles ni secretos) y con los archivos idénticos a `3876306`.
+
+- **Antes:** respaldo verificado del catálogo, esquema, Storage y evidencias de referencia en
+  `Documents\Revisiones_Gama_Talla\respaldo_remoto_previo_24_20261201` (fuera del repositorio; **no** incluye Auth ni
+  `public.administradores`). Justo antes de aplicar, el estado remoto era idéntico a esa referencia.
+- **Después** (`Documents\Revisiones_Gama_Talla\operacion_migracion_24_20261201`, `comparar-despues.mjs`): 18
+  migraciones con las 16 anteriores intactas; sentencias registradas idénticas a los archivos; `auditar_funciones.sql`
+  con **0 filas**; huella del esquema y permisos idéntica a la del local con 18; las 129 filas de referencia (versiones,
+  operaciones, tallas, estados, vigencias y fotos), el historial (320) y Storage (26 objetos) sin cambios;
+  `catalogo_publico` con `publicadoHasta` nulo en las 7 zapatillas y `fn_hora_servidor` respondiendo. Security Advisor:
+  ningún aviso de seguridad nuevo; solo un `INFO` de rendimiento por el índice nuevo `productos_publicado_hasta_idx`, aún
+  sin uso.
 
 Conviene publicar el panel nuevo **después** de aplicarlas: con ellas, el panel anterior sigue funcionando; sin ellas, el
 panel nuevo lo detecta y limita las opciones (sin duración, o solo días enteros).
@@ -573,8 +591,7 @@ Pruebas: `supabase/pruebas/70_catalogo_admin.sql` (SQL, en el validador) y
 PostgreSQL corriente, `supabase/local/00_entorno_supabase.sql` imita las dos tablas de `storage` que
 usan las políticas.
 
-**En el proyecto remoto** hay que aplicar estas dos migraciones (no se ha hecho: requiere
-autorización) y después repetir la auditoría y el Security Advisor.
+**En el proyecto remoto** estas dos migraciones ya están aplicadas (comprobado por lectura el 2026-12-01).
 
 ## Cómo validar
 

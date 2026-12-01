@@ -180,8 +180,8 @@ directorio de publicación.
 
 1. En Netlify: **Add new project → Import an existing project → GitHub**, y elige `kevinsampedro2008-collab/Gama_Y_Talla`
    (rama `main`).
-2. Verifica que Netlify lea `netlify.toml`: **Build command** `node scripts/preparar-publicacion.mjs` y
-   **Publish directory** `dist`.
+2. Verifica que Netlify lea `netlify.toml`: **Build command** `node scripts/preparar-publicacion.mjs`,
+   **Publish directory** `dist` y **Node 24** (`NODE_VERSION = "24"` en `[build.environment]`).
 3. Antes del primer despliegue, en **Site configuration → Environment variables** crea las **tres** variables de producción
    (sin ellas la compilación se detiene y dice cuál falta):
 

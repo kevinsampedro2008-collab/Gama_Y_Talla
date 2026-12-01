@@ -5,8 +5,16 @@
  * interceptando las peticiones al proyecto aprobado: no hay red real ni datos remotos. WhatsApp no
  * se abre (window.open queda registrado).
  *
+ * AISLAMIENTO (antes de publicar): ninguna petición puede llegar a un Supabase real.
+ *   · Node: ./sin-red-supabase.cjs se importa PRIMERO y bloquea DNS y sockets hacia *.supabase.co, también
+ *     en el comando de compilación (proceso hijo).
+ *   · Navegador: cada contexto bloquea con una ruta general TODA petición y WebSocket a *.supabase.co desde
+ *     antes de abrir la página; encima, solo catalogo_publico y las fotos se simulan. Sin service workers.
+ *   · Tras cada prueba: ninguna petición a Supabase sin simular, ni en el navegador ni en Node.
+ *
  *   npx playwright test tests/etapa17/publicacion.spec.js --workers=1
  */
+import { intentosSupabase } from './sin-red-supabase.cjs';
 import { test, expect } from '@playwright/test';
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -55,6 +63,15 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await new Promise((f) => servidor?.close(f));
   if (temporal) fs.rmSync(temporal, { recursive: true, force: true });
+});
+
+// Peticiones del navegador a un Supabase real que NINGUNA simulación atendió (bloqueadas por la ruta general).
+const SIN_SIMULAR = [];
+let intentosNodeAntes = 0;
+test.beforeEach(() => { SIN_SIMULAR.length = 0; intentosNodeAntes = intentosSupabase().length; });
+test.afterEach(() => {
+  expect(SIN_SIMULAR, 'el navegador no pidió a Supabase nada sin simular').toEqual([]);
+  expect(intentosSupabase().slice(intentosNodeAntes), 'Node no intentó conectar con Supabase').toEqual([]);
 });
 
 // ------------------------------------------------------------------ el comando de compilación
@@ -199,16 +216,28 @@ function catalogo() {
 }
 const CATALOGO = catalogo();
 
+// Cualquier Supabase (el proyecto aprobado u otro): http(s) y WebSocket.
+const SUPABASE_CUALQUIERA = /^(?:https?|wss?):\/\/([^/]+\.)?supabase\.(?:co|com|in)(?::\d+)?(?:\/|$)/i;
+async function aislar(contexto) {
+  // 1.º la ruta general (Playwright atiende primero la ÚLTIMA ruta registrada: las simulaciones de abajo la preceden).
+  await contexto.route(SUPABASE_CUALQUIERA, (r) => { SIN_SIMULAR.push(`${r.request().method()} ${r.request().url()}`); return r.abort('blockedbyclient'); });
+  await contexto.routeWebSocket(SUPABASE_CUALQUIERA, (ws) => { SIN_SIMULAR.push(`WS ${ws.url()}`); ws.close(); });
+  await contexto.route(`${PROYECTO}/rest/v1/catalogo_publico**`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(CATALOGO) }));
+  await contexto.route(`${PROYECTO}/storage/v1/object/public/**`, (r) => r.fulfill({ status: 200, contentType: 'image/webp', body: FOTO }));
+  // Etapa 24: la tienda mide el desfase con la hora del servidor (POST rpc/fn_hora_servidor). PostgREST devuelve el
+  // timestamptz como una cadena JSON.
+  await contexto.route(`${PROYECTO}/rest/v1/rpc/fn_hora_servidor`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(new Date().toISOString()) }));
+}
+
 async function abrir(browser, vista, ruta = '/?intro=no') {
-  const contexto = await browser.newContext({ viewport: { width: vista.ancho, height: vista.alto }, hasTouch: vista.tactil, isMobile: vista.tactil && browser.browserType().name() !== 'firefox', deviceScaleFactor: 1, locale: 'es-CO', reducedMotion: 'reduce' });
+  const contexto = await browser.newContext({ viewport: { width: vista.ancho, height: vista.alto }, hasTouch: vista.tactil, isMobile: vista.tactil && browser.browserType().name() !== 'firefox', deviceScaleFactor: 1, locale: 'es-CO', reducedMotion: 'reduce', serviceWorkers: 'block' });
+  await aislar(contexto); // antes de crear la página: ninguna petición sale sin pasar por las rutas
   const pagina = await contexto.newPage();
   const peticiones = []; const problemas = [];
   pagina.on('request', (r) => peticiones.push(r.url()));
   pagina.on('pageerror', (e) => problemas.push(`EXCEPCIÓN: ${e.message}`));
   pagina.on('console', (m) => { if (m.type() === 'error') problemas.push(`CONSOLA: ${m.text()}`); });
   pagina.on('response', (r) => { if (r.url().startsWith(base) && r.status() >= 400) problemas.push(`HTTP ${r.status()} ${r.url()}`); });
-  await contexto.route(`${PROYECTO}/rest/v1/catalogo_publico**`, (r) => r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(CATALOGO) }));
-  await contexto.route(`${PROYECTO}/storage/v1/object/public/**`, (r) => r.fulfill({ status: 200, contentType: 'image/webp', body: FOTO }));
   await pagina.addInitScript(() => { window.__abiertas = []; window.open = (e) => { window.__abiertas.push(String(e)); return {}; }; });
   await pagina.goto(`${base}${ruta}`);
   return { contexto, pagina, peticiones, problemas };
@@ -302,6 +331,35 @@ test('/admin y /admin/ cargan sus recursos, muestran el acceso y respetan CSP y 
       if (ruta === '/admin/') await pagina.screenshot({ path: path.join(CAPTURAS, `dist-admin-${browserName}.png`) });
     } finally { await contexto.close(); }
   }
+});
+
+test('aislamiento: el navegador y Node no pueden contactar ningún Supabase real; las simulaciones sí responden', async ({ browser }) => {
+  const { contexto, pagina } = await abrir(browser, ESCRITORIO, '/?intro=no');
+  try {
+    await expect(pagina.locator('#grilla-productos article.tarjeta')).toHaveCount(3);
+    const r = await pagina.evaluate(async (p) => {
+      const intento = (u, o) => fetch(u, o).then((x) => `respondió ${x.status}`, () => 'bloqueada');
+      const ws = await new Promise((f) => { try { const s = new WebSocket(`${p.replace('https', 'wss')}/realtime/v1/websocket`); s.onopen = () => f('abierto'); s.onerror = () => f('bloqueado'); s.onclose = () => f('bloqueado'); } catch { f('bloqueado'); } });
+      return {
+        catalogo: await fetch(`${p}/rest/v1/catalogo_publico?select=*`).then((x) => x.json()).then((j) => j.length),
+        auth: await intento(`${p}/auth/v1/settings`),
+        rpc: await intento(`${p}/rest/v1/rpc/fn_admin_tallas`, { method: 'POST' }),
+        historial: await intento(`${p}/rest/v1/historial?select=id`),
+        otro: await intento('https://abcdefghijklmnopqrst.supabase.co/rest/v1/'),
+        ws
+      };
+    }, PROYECTO);
+    expect(r).toEqual({ catalogo: 3, auth: 'bloqueada', rpc: 'bloqueada', historial: 'bloqueada', otro: 'bloqueada', ws: 'bloqueado' });
+    expect(SIN_SIMULAR.map((x) => x.replace(/\?.*$/, ''))).toEqual(expect.arrayContaining([
+      `GET ${PROYECTO}/auth/v1/settings`, `POST ${PROYECTO}/rest/v1/rpc/fn_admin_tallas`, `GET ${PROYECTO}/rest/v1/historial`,
+      'GET https://abcdefghijklmnopqrst.supabase.co/rest/v1/', expect.stringMatching(/^WS wss:\/\/mwhiusocfdwzxnzenfsz\.supabase\.co\/realtime\/v1\/websocket/)
+    ]));
+    // Node: también bloqueado (antes de resolver el nombre).
+    await expect(fetch(`${PROYECTO}/rest/v1/`)).rejects.toThrow();
+    expect(intentosSupabase().slice(intentosNodeAntes)).toEqual(['mwhiusocfdwzxnzenfsz.supabase.co']);
+  } finally { await contexto.close(); }
+  // Lo bloqueado aquí era a propósito: la comprobación posterior a la prueba parte de cero.
+  SIN_SIMULAR.length = 0; intentosNodeAntes = intentosSupabase().length;
 });
 
 test.describe('Presentación (intro)', () => {
