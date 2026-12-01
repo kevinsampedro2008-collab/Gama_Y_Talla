@@ -42,6 +42,8 @@
   <script src="importar-chat.js" defer></script>
   <!-- Etapa 24: «Sugerir colores» (mensaje, memoria de fotos exactas y análisis local de la foto). Sin dependencias. -->
   <script src="sugerir-colores.js" defer></script>
+  <!-- Etapa 24: visor de una foto (ampliar, acercar y mover) para «Sugerir colores». Solo muestra. -->
+  <script src="visor-foto.js" defer></script>
   <script src="importador.js" defer></script>
 </head>
 <body>
@@ -309,8 +311,8 @@
           <div class="importador-chat-barra-hueco" id="importador-chat-barra-hueco" hidden></div>
           <div class="editor-mensajes">
             <div class="editor-resultado" id="importador-resultado" role="status" aria-live="polite"></div>
-            <!-- Rediseño: un aviso largo se ve compacto; este botón lo despliega. -->
-            <button class="boton boton-texto boton-mini importador-resultado-mas" type="button" data-imp="aviso-ver" id="importador-resultado-mas" aria-controls="importador-resultado" aria-expanded="false" hidden>Ver todo</button>
+            <!-- Rediseño: un aviso largo se ve compacto; este botón lo despliega («Ver aviso»). -->
+            <button class="boton boton-texto boton-mini importador-resultado-mas" type="button" data-imp="aviso-ver" id="importador-resultado-mas" aria-controls="importador-resultado" aria-expanded="false" hidden>Ver aviso</button>
           </div>
           <div class="editor-confirmar-salida" id="importador-salida" role="alertdialog" aria-labelledby="importador-salida-texto" hidden>
             <p id="importador-salida-texto"></p>
@@ -320,7 +322,7 @@
               <button class="boton boton-principal boton-compacto" type="button" data-imp="descartar">Descartar el lote</button>
             </div>
           </div>
-          <!-- Etapa 24: en «Lote», a la izquierda de «Guardar lote»: «Ficha 1», «Ficha 2»… y «Más fichas». -->
+          <!-- Etapa 24: en «Lote», junto a «Guardar lote»: anterior, actual y siguiente, y «Más fichas» (en «Todas las fichas», «Una ficha»). -->
           <nav class="importador-fichas-nav" id="importador-fichas-nav" aria-label="Fichas del lote" hidden></nav>
           <div class="editor-botones" id="importador-botones">
             <button class="boton boton-secundario" type="button" data-imp="cerrar-pie">Cerrar</button>

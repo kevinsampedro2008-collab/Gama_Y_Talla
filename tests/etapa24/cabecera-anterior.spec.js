@@ -6,7 +6,7 @@
  *    ni se alcanzan con Tab. La elección se conserva al cambiar de vista, de ficha y al repintar; no mueve lo que se lee,
  *    no pierde nada y no escribe nada. La barra de desplazamiento se recoloca con la nueva altura.
  *  - Pie: anterior y siguiente que existan (primera, última, una sola ficha y números de tres cifras), 44 px, sin
- *    solaparse ni desbordar, con «Guardar lote (N)» a la vista; ir a la anterior y volver conserva lo escrito y el lugar.
+ *    solaparse ni desbordar, con «Guardar (N)» a la vista (celular); ir a la anterior y volver conserva lo escrito y el lugar.
  * Lotes FICTICIOS creados pegando publicaciones (nada se guarda en Supabase). SOLO contra 8770 y el Supabase LOCAL.
  */
 import os from 'node:os';
@@ -292,7 +292,7 @@ test('pie: anterior, actual y siguiente (ficha 9 de 15, primera, última y una s
   expect(ruido(problemas)).toEqual([]);
 });
 
-test('pie con números de tres cifras (120 fichas) y a 320, 360, 390, 768 px y computador: sin solapes, 44 px, sin desbordes', async ({ page, browserName }) => {
+test('pie con números de tres cifras (120 fichas) y a 320, 360, 390, 430, 768 px y computador: sin solapes, 44 px, sin desbordes', async ({ page, browserName }) => {
   const problemas = await entrarAlPanel(page, admin, { seguirVistas: false });
   await page.setViewportSize({ width: 1366, height: 900 });
   await abrir(page);
@@ -310,7 +310,7 @@ test('pie con números de tres cifras (120 fichas) y a 320, 360, 390, 768 px y c
   });
   for (const n of [100, 110, 120, 1]) {
     await irAFichaN(page, n);
-    for (const [ancho, alto] of [[320, 568], [360, 640], [390, 844], [768, 1024], [1366, 900]]) {
+    for (const [ancho, alto] of [[320, 568], [360, 640], [390, 844], [430, 932], [768, 1024], [1366, 900]]) {
       await page.setViewportSize({ width: ancho, height: alto });
       const m = await medir();
       const contexto = `${ancho}px, ficha ${n} de 120`;

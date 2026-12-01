@@ -451,7 +451,7 @@
     // Etapa 20: delante, el proveedor y el pegado de varias publicaciones.
     /* Rediseño: el orden sigue el trabajo. Importar (entrada y pegado), Revisar (chat y PDF), Lote (ajustes, fotos por
        lote y fichas) y, al final, Novedades (comparar lo preparado con el inventario). */
-    cuerpo.replaceChildren(pintarEntrada(), ...(!lote.pegado && !lote.chat && !lote.pdf ? [pintarRevisarVacio()] : []), ...(lote.pegado ? [pintarPegado()] : []), ...(lote.chat ? [chat().pintar()] : []), ...(lote.pdf ? [pintarPdf()] : []), pintarInicioLote(), pintarAjustes(), sugerir().pintar(), pintarReparto(), pintarListaFichas(), pintarAgregar(), ...(novedades().abierto() ? [novedades().pintar()] : []), pintarListas());
+    cuerpo.replaceChildren(pintarEntrada(), ...(!lote.pegado && !lote.chat && !lote.pdf ? [pintarRevisarVacio()] : []), ...(lote.pegado ? [pintarPegado()] : []), ...(lote.chat ? [chat().pintar()] : []), ...(lote.pdf ? [pintarPdf()] : []), pintarInicioLote(), pintarAjustes(), sugerir().pintar(), pintarReparto(), pintarModoFichas(), pintarListaFichas(), pintarAgregar(), ...(novedades().abierto() ? [novedades().pintar()] : []), pintarListas());
     chat().pintarBarraPie(); // etapa 24: la barra de la revisión del chat vive en el pie (o se oculta)
     pintarPie();
     pintarNav();
@@ -648,53 +648,262 @@
      borrador, el respaldo y los ajustes en bloque cuentan TODAS las fichas. Un error, «Ver en el lote», «Ver
      pendientes» o Novedades llevan a su ficha. Al volver a una ficha se recupera su posición de lectura; al volver
      desde otra vista, la ficha activa es la misma; si se quita la activa, pasa a serlo la siguiente (o la anterior,
-     si era la última). */
-  let vistaFichas = { lote: null, activa: null, indice: 0, posicion: new Map(), listaAbierta: false };
+     si era la última).
+     Etapa 24 · «Todas las fichas». Además de «Una ficha», el lote se puede ver como una lista continua de tarjetas
+     ligeras (número, nombre, miniatura diferida, colores y estado). Cada tarjeta despliega su configuración completa
+     (la misma de «Una ficha») y se pueden tener varias desplegadas a la vez; los formularios solo se montan al
+     desplegar. Es presentación: el modo, las desplegadas y la posición de cada modo viven aquí (no en el borrador) y
+     se conservan al repintar y al cambiar de vista. La «ficha actual» sigue siendo una sola (la activa): en «Todas», la
+     última desplegada o en la que se trabaja (se marca en su tarjeta); «Sugerir colores» y los demás alcances «de la
+     ficha actual» la siguen usando. Mostrar todas no aplica nada a todas. */
+  const vistaFichasNueva = (l) => ({ lote: l, activa: null, indice: 0, posicion: new Map(), listaAbierta: false, modo: "una", abiertas: new Set(), posTodas: null });
+  let vistaFichas = vistaFichasNueva(null);
   function fichaActiva() {
     if (!lote) return null;
-    if (vistaFichas.lote !== lote) vistaFichas = { lote, activa: null, indice: 0, posicion: new Map(), listaAbierta: false };
+    if (vistaFichas.lote !== lote) vistaFichas = vistaFichasNueva(lote);
     let f = lote.fichas.find((x) => x.clave === vistaFichas.activa);
     if (!f) f = lote.fichas[Math.min(vistaFichas.indice, lote.fichas.length - 1)] || lote.fichas[0] || null;
     if (f) { vistaFichas.activa = f.clave; vistaFichas.indice = lote.fichas.indexOf(f); }
     return f;
   }
-  // La ficha indicada pasa a ser la activa (sin repintar). true si cambió. Guarda la posición de lectura de la anterior.
-  function asegurarPagina(clave) {
+  // «una» o «todas». Con una sola ficha no hay nada que listar: siempre «una».
+  function modoFichas() {
+    fichaActiva();
+    return lote && lote.fichas.length > 1 && vistaFichas.modo === "todas" ? "todas" : "una";
+  }
+  /* La ficha indicada pasa a ser la activa (sin repintar). true si cambió. En «Una ficha» guarda la posición de lectura de
+     la anterior; en «Todas» (una sola zona que se desplaza) la despliega, salvo que se pida lo contrario. */
+  function asegurarPagina(clave, { desplegar = true } = {}) {
     const antes = fichaActiva();
     const f = lote?.fichas.find((x) => x.clave === clave);
-    if (!f || antes === f) return false;
+    if (!f) return false;
+    const todas = modoFichas() === "todas";
+    if (todas && desplegar) vistaFichas.abiertas.add(f.clave);
+    if (antes === f) return false;
     const cuerpo = $("#importador-cuerpo");
-    if (antes && cuerpo && vistaActual() === "lote") vistaFichas.posicion.set(antes.clave, cuerpo.scrollTop);
+    if (!todas && antes && cuerpo && vistaActual() === "lote") vistaFichas.posicion.set(antes.clave, cuerpo.scrollTop);
     vistaFichas.activa = f.clave;
     vistaFichas.indice = lote.fichas.indexOf(f);
     return true;
   }
-  // Lleva a la vista una ficha (haciéndola la activa si hace falta) y devuelve su elemento.
+  // Lleva a la vista una ficha (haciéndola la activa si hace falta) y devuelve su elemento. En «Todas», desplegada.
   function mostrarFicha(clave) {
     irAVista("lote", { foco: false }); // una ficha se ve en la vista «Lote»
+    if (modoFichas() === "todas") {
+      const f = lote.fichas.find((x) => x.clave === clave);
+      if (!f) return null;
+      const cerrada = !vistaFichas.abiertas.has(clave);
+      const cambio = asegurarPagina(clave);
+      if (cerrada) reemplazarFicha(f);
+      if (cambio || cerrada) alCambiarActual();
+      return document.getElementById(`imp-${clave}`);
+    }
     if (asegurarPagina(clave)) repintarLista();
     return document.getElementById(`imp-${clave}`);
   }
   function repintarLista() {
     const actual = $("#imp-fichas");
-    if (actual) actual.replaceWith(pintarListaFichas()); else pintar();
+    if (actual) {
+      $("#imp-fichas-modo")?.replaceWith(pintarModoFichas());
+      const nueva = pintarListaFichas();
+      actual.replaceWith(nueva);
+      aplicarBloqueo(nueva); // etapa 24 (correcciones): otra ficha u otro modo durante el guardado nace bloqueado
+    } else pintar();
     pintarNavFichas();
     sugerir().alCambiarFicha(); // «Solo la ficha actual» nombra la activa
   }
   function pintarListaFichas() {
     const ol = nodo("ol", "importador-fichas");
     ol.id = "imp-fichas";
-    ol.setAttribute("aria-label", "Ficha del lote");
-    ol.dataset.total = String(lote.fichas.length); // cuántas fichas tiene el lote (se ve una: la activa)
+    ol.dataset.total = String(lote.fichas.length); // cuántas fichas tiene el lote
     const f = fichaActiva();
+    if (modoFichas() === "todas") {
+      ol.classList.add("es-todas");
+      ol.setAttribute("aria-label", `Todas las fichas del lote (${lote.fichas.length})`);
+      for (const x of lote.fichas) ol.append(pintarTarjeta(x));
+      return ol;
+    }
+    ol.setAttribute("aria-label", "Ficha del lote"); // se ve una: la activa
     if (f) {
       ol.start = lote.fichas.indexOf(f) + 1;
       ol.append(pintarFicha(f));
     }
     return ol;
   }
+  /* Selector del modo, justo encima de las fichas (no es una barra fija): «Una ficha» y «Todas las fichas (N)», y en
+     «Todas», «Plegar todas» si hay alguna desplegada. Solo cambia lo que se muestra. */
+  function pintarModoFichas() {
+    const caja = nodo("div", "importador-fichas-modo");
+    caja.id = "imp-fichas-modo";
+    if (!lote || lote.fichas.length < 2) { caja.hidden = true; return caja; }
+    const modo = modoFichas();
+    const grupo = nodo("div", "importador-fichas-modo-grupo");
+    grupo.setAttribute("role", "group");
+    grupo.setAttribute("aria-label", "Cómo ver las fichas del lote");
+    for (const [valor, texto] of [["una", "Una ficha"], ["todas", `Todas las fichas (${lote.fichas.length})`]]) {
+      const b = boton("", "fichas-modo", "boton boton-secundario boton-compacto importador-fichas-modo-boton", { modo: valor });
+      b.id = `imp-fichas-modo-${valor}`;
+      // En el celular más estrecho se ve «Todas (N)»; el nombre accesible es el completo.
+      const t = nodo("span");
+      if (valor === "todas") t.append("Todas", nodo("span", "importador-modo-largo", " las fichas"), ` (${lote.fichas.length})`);
+      else t.append(texto);
+      b.append(t);
+      b.setAttribute("aria-label", texto);
+      b.setAttribute("aria-pressed", String(modo === valor));
+      grupo.append(b);
+    }
+    caja.append(grupo);
+    const abiertas = modo === "todas" ? lote.fichas.filter((x) => vistaFichas.abiertas.has(x.clave)).length : 0;
+    if (abiertas) {
+      const plegar = boton(abiertas === 1 ? "Plegar la desplegada" : `Plegar las ${abiertas} desplegadas`, "fichas-plegar", "boton boton-texto boton-mini");
+      plegar.id = "imp-fichas-plegar";
+      caja.append(plegar);
+    }
+    return caja;
+  }
+  /* Tarjeta de «Todas las fichas»: lo principal sin montar formularios (número, nombre, miniatura diferida, colores y
+     estado; en el computador, además, el nombre y el precio de cada color para comparar) y, desplegada, la
+     configuración completa de la ficha (con «Incluir en el guardado»). El título es el de la ficha (imp-<clave>-titulo):
+     los errores, «Ver en el lote» y los demás recorridos llegan aquí igual. */
+  function pintarTarjeta(f) {
+    const abierta = vistaFichas.abiertas.has(f.clave);
+    const actual = f.clave === vistaFichas.activa;
+    const li = nodo("li", `importador-ficha importador-tarjeta es-${f.estado}${abierta ? " es-abierta" : ""}${actual ? " es-actual" : ""}${f.errores.length ? " es-error" : ""}`);
+    li.id = `imp-${f.clave}`;
+    li.dataset.ficha = f.clave;
+    li.dataset.numero = String(numero(f));
+    const resumen = nodo("div", "importador-tarjeta-resumen");
+    const mini = nodo("span", "importador-tarjeta-foto");
+    const foto = f.colores.map((c) => fotoPrincipal(c)).find(Boolean);
+    if (foto) { const img = nodo("img"); img.src = foto; img.alt = ""; img.loading = "lazy"; img.decoding = "async"; mini.append(img); }
+    else mini.append(nodo("span", "importador-color-sinfoto", "Sin foto"));
+    const datos = nodo("div", "importador-tarjeta-datos");
+    const titulo = nodo("h3", "importador-tarjeta-titulo", `Ficha ${numero(f)} · ${etiquetaFicha(f)}`);
+    titulo.id = `imp-${f.clave}-titulo`;
+    titulo.tabIndex = -1;
+    const chips = nodo("p", "importador-tarjeta-chips");
+    chips.append(nodo("span", "importador-tarjeta-dato", f.colores.length === 1 ? "1 color" : `${f.colores.length} colores`));
+    const estado = estadoFichaTexto(f);
+    const claseEstado = f.errores.length || f.estado === "fallida" ? "es-error" : f.estado === "guardada" ? "es-guardada" : estado ? "es-revisar" : "es-listo";
+    chips.append(nodo("span", `importador-chip ${claseEstado}`, estado ? estado[0].toUpperCase() + estado.slice(1) : f.estado === "fallida" ? "No se guardó" : "Sin pendientes"));
+    const resuelta = novedades().fichaResuelta(f);
+    if (editable(f) && !resuelta && !f.seleccionada) chips.append(nodo("span", "importador-chip", "Fuera del guardado"));
+    if (resuelta) chips.append(nodo("span", "importador-chip", resuelta.modo === "omitir" ? "Omitida" : "En Novedades"));
+    chips.append(nodo("span", "importador-chip importador-tarjeta-actual", "Ficha actual"));
+    datos.append(titulo, chips);
+    // Colores de la ficha con su precio (a la vista desde 900 px): para comparar fichas sin desplegarlas.
+    const colores = nodo("ul", "importador-tarjeta-colores");
+    colores.setAttribute("aria-label", `Colores de la ficha ${numero(f)}`);
+    const MAX_COLORES = 4;
+    for (const c of f.colores.slice(0, MAX_COLORES)) {
+      const venta = comun().entero(c.venta);
+      const proveedor = comun().entero(c.proveedor);
+      const li2 = nodo("li");
+      li2.append(nodo("span", "importador-tarjeta-color-nombre", c.color.trim() || "Sin nombre"),
+        nodo("span", "importador-tarjeta-color-precio", venta > 0 ? formatoPesos(venta) : proveedor > 0 ? `Proveedor ${formatoPesos(proveedor)}` : "Sin precio"));
+      colores.append(li2);
+    }
+    if (f.colores.length > MAX_COLORES) colores.append(nodo("li", "importador-tarjeta-color-mas", `y ${f.colores.length - MAX_COLORES} más`));
+    const acciones = nodo("div", "importador-tarjeta-acciones");
+    const nombre = `la ficha ${numero(f)} · ${etiquetaFicha(f)}`;
+    const desplegar = boton(abierta ? "Plegar" : "Configurar", "ficha-desplegar", "boton boton-secundario boton-compacto importador-tarjeta-desplegar", { ficha: f.clave });
+    desplegar.id = `imp-${f.clave}-desplegar`;
+    desplegar.setAttribute("aria-expanded", String(abierta));
+    desplegar.setAttribute("aria-controls", `imp-${f.clave}-config`);
+    desplegar.setAttribute("aria-label", `${abierta ? "Plegar" : "Configurar"} ${nombre}`);
+    const sola = boton("Ver sola", "ficha-sola", "boton boton-texto boton-mini", { ficha: f.clave });
+    sola.id = `imp-${f.clave}-sola`;
+    sola.setAttribute("aria-label", `Ver sola ${nombre} (una ficha a la vez)`);
+    acciones.append(desplegar, sola);
+    resumen.append(mini, datos, colores, acciones);
+    li.append(resumen);
+    if (abierta) {
+      const config = nodo("div", "importador-tarjeta-config");
+      config.id = `imp-${f.clave}-config`;
+      config.append(pintarArticulo(f, { conTitulo: false }));
+      li.append(config);
+    }
+    return li;
+  }
+  // La ficha actual cambió (en «Todas»): se marca en las tarjetas sin repintarlas y «Sugerir colores» la nombra.
+  function alCambiarActual() {
+    document.querySelectorAll("#imp-fichas > .importador-tarjeta").forEach((li) => li.classList.toggle("es-actual", li.dataset.ficha === vistaFichas.activa));
+    sugerir().alCambiarFicha();
+  }
+  // Trabajar dentro de una tarjeta desplegada la hace la actual.
+  function alEnfocarFicha(e) {
+    if (!lote || modoFichas() !== "todas") return;
+    const config = e.target.closest?.(".importador-tarjeta-config");
+    const clave = config?.closest(".importador-tarjeta")?.dataset.ficha;
+    if (!clave || clave === vistaFichas.activa) return;
+    asegurarPagina(clave, { desplegar: false });
+    alCambiarActual();
+  }
+  // Desplegar o plegar una tarjeta: solo esa (las demás siguen como están); el foco se queda en el botón.
+  function alternarTarjeta(clave) {
+    const f = lote.fichas.find((x) => x.clave === clave);
+    if (!f || modoFichas() !== "todas") return;
+    if (vistaFichas.abiertas.has(clave)) vistaFichas.abiertas.delete(clave);
+    else { vistaFichas.abiertas.add(clave); if (asegurarPagina(clave)) alCambiarActual(); }
+    reemplazarFicha(f);
+    $("#imp-fichas-modo")?.replaceWith(pintarModoFichas());
+    window.GamaTallaDesplazamiento?.actualizar();
+  }
+  function plegarTodas() {
+    const abiertas = lote.fichas.filter((x) => vistaFichas.abiertas.has(x.clave));
+    vistaFichas.abiertas.clear();
+    for (const f of abiertas) reemplazarFicha(f);
+    $("#imp-fichas-modo")?.replaceWith(pintarModoFichas());
+    $("#imp-fichas-modo-todas")?.focus({ preventScroll: true });
+    window.GamaTallaDesplazamiento?.actualizar();
+  }
+  /* Cambiar de modo. Cada modo recuerda su posición: «Una ficha» vuelve a la ficha actual (la última desplegada o
+     trabajada en «Todas», o la que se pida con «Ver sola») y a su lugar de lectura; «Todas» vuelve a donde estaba o,
+     la primera vez, a la tarjeta de la ficha actual. El foco queda en el botón pulsado o, con «Ver sola», en la ficha. */
+  function cambiarModo(modo, clave = null, { desdeSelector = false } = {}) {
+    if (!lote || lote.fichas.length < 2) return;
+    const antes = modoFichas();
+    const cuerpo = $("#importador-cuerpo");
+    // Pulsado en el selector (encima de las fichas): el selector se queda en el mismo sitio de la pantalla.
+    const selector = $("#imp-fichas-modo");
+    const ancla = desdeSelector && cuerpo && selector ? selector.getBoundingClientRect().top - cuerpo.getBoundingClientRect().top : null;
+    irAVista("lote", { foco: false });
+    if (cuerpo && antes === "una") { const a = fichaActiva(); if (a) vistaFichas.posicion.set(a.clave, cuerpo.scrollTop); }
+    if (cuerpo && antes === "todas") vistaFichas.posTodas = cuerpo.scrollTop;
+    const activa = clave ? lote.fichas.find((x) => x.clave === clave) : null;
+    if (activa) { vistaFichas.activa = activa.clave; vistaFichas.indice = lote.fichas.indexOf(activa); }
+    vistaFichas.modo = modo;
+    vistaFichas.listaAbierta = false;
+    if (antes !== modo || activa) repintarLista();
+    const f = fichaActiva();
+    const t = f && document.getElementById(`imp-${f.clave}-titulo`);
+    const mantenerSelector = () => {
+      const nuevo = $("#imp-fichas-modo");
+      if (nuevo) cuerpo.scrollTop += nuevo.getBoundingClientRect().top - cuerpo.getBoundingClientRect().top - ancla;
+    };
+    if (cuerpo && (antes !== modo || activa)) {
+      const guardada = modo === "una" ? (f && vistaFichas.posicion.has(f.clave) ? vistaFichas.posicion.get(f.clave) : null) : vistaFichas.posTodas;
+      if (guardada !== null) cuerpo.scrollTop = guardada;
+      else if (ancla !== null) mantenerSelector();
+      else t?.scrollIntoView({ block: "start" });
+    }
+    if (desdeSelector) document.getElementById(`imp-fichas-modo-${modo}`)?.focus({ preventScroll: true });
+    else t?.focus({ preventScroll: true });
+    window.GamaTallaDesplazamiento?.actualizar();
+  }
   // Cambiar a otra ficha desde el pie o la lista: se recupera su posición de lectura (o su comienzo) y el foco va a su título.
   function irAFicha(clave) {
+    if (modoFichas() === "todas") {
+      // En «Todas»: se despliega (si no lo estaba), pasa a ser la actual y se lleva a la vista.
+      vistaFichas.listaAbierta = false;
+      mostrarFicha(clave);
+      $("#imp-fichas-modo")?.replaceWith(pintarModoFichas());
+      pintarNavFichas();
+      const t = document.getElementById(`imp-${clave}-titulo`);
+      t?.scrollIntoView({ block: "start" });
+      t?.focus({ preventScroll: true });
+      return;
+    }
     const cambio = asegurarPagina(clave);
     irAVista("lote", { foco: false });
     vistaFichas.listaAbierta = false;
@@ -725,6 +934,17 @@
     nav.hidden = !mostrar;
     if (!mostrar) { if (nav.firstChild) nav.replaceChildren(); return; }
     const activa = fichaActiva();
+    nav.dataset.modo = modoFichas();
+    if (modoFichas() === "todas") {
+      // «Todas»: todas las tarjetas están en la lista; el pie solo ofrece volver a una ficha (la actual).
+      const una = boton("Una ficha", "fichas-modo", "boton boton-secundario boton-compacto importador-fichas-una", { modo: "una" });
+      una.id = "importador-fichas-una";
+      una.setAttribute("aria-label", `Una ficha (ver sola la ficha actual, la ${numero(activa)})`);
+      const fila = nodo("div", "importador-fichas-fila");
+      fila.append(una);
+      nav.replaceChildren(fila);
+      return;
+    }
     const ia = lote.fichas.indexOf(activa);
     const accesos = nodo("div", "importador-fichas-accesos");
     // Siempre a la vista (también en el celular más estrecho): la anterior y la siguiente que EXISTAN (en la primera no
@@ -768,7 +988,13 @@
     caja.setAttribute("aria-label", "Todas las fichas del lote");
     const activa = fichaActiva();
     const conErrores = lote.fichas.filter((f) => f.errores.length).length;
-    caja.append(nodo("p", "importador-fichas-lista-titulo", `Todas las fichas (${lote.fichas.length})${conErrores ? ` · ${conErrores} con errores` : ""}`));
+    const cabecera = nodo("div", "importador-fichas-lista-cabecera");
+    cabecera.append(nodo("p", "importador-fichas-lista-titulo", `Todas las fichas (${lote.fichas.length})${conErrores ? ` · ${conErrores} con errores` : ""}`));
+    // Etapa 24: desde aquí también se pasa a verlas todas como tarjetas.
+    const verTodas = boton("Ver todas como tarjetas", "fichas-modo", "boton boton-secundario boton-mini", { modo: "todas" });
+    verTodas.id = "importador-fichas-ver-todas";
+    cabecera.append(verTodas);
+    caja.append(cabecera);
     const ol = nodo("ol", "importador-indice-lista");
     lote.fichas.forEach((f, i) => {
       const li = nodo("li", f.errores.length ? "es-error" : "");
@@ -801,14 +1027,21 @@
     li.id = `imp-${f.clave}`;
     li.dataset.ficha = f.clave;
     li.dataset.numero = String(numero(f));
+    li.append(pintarArticulo(f));
+    return li;
+  }
+  /* La configuración completa de una ficha (sus colores, uno debajo de otro, y todas sus acciones). Etapa 24: también
+     dentro de la tarjeta desplegada de «Todas las fichas», donde el título es el de la tarjeta (conTitulo: false). */
+  function pintarArticulo(f, { conTitulo = true } = {}) {
     const articulo = nodo("article", "editor-seccion importador-ficha-articulo");
-    const titulo = nodo("h3", "editor-seccion-titulo", `Ficha ${numero(f)} · ${etiquetaFicha(f)}`);
-    titulo.id = `imp-${f.clave}-titulo`;
-    titulo.tabIndex = -1;
-    articulo.setAttribute("aria-labelledby", titulo.id);
-
+    articulo.setAttribute("aria-labelledby", `imp-${f.clave}-titulo`);
     const cabecera = nodo("div", "importador-ficha-cabecera");
-    cabecera.append(titulo);
+    if (conTitulo) {
+      const titulo = nodo("h3", "editor-seccion-titulo", `Ficha ${numero(f)} · ${etiquetaFicha(f)}`);
+      titulo.id = `imp-${f.clave}-titulo`;
+      titulo.tabIndex = -1;
+      cabecera.append(titulo);
+    }
     if (editable(f) && novedades().fichaResuelta(f)) {
       if (lote.fichas.length > 1) {
         const quitar = boton("Quitar ficha", "quitar-ficha", "boton boton-texto boton-mini", { ficha: f.clave });
@@ -831,12 +1064,10 @@
         cabecera.append(quitar);
       }
     }
-    articulo.append(cabecera, pintarEstadoFicha(f));
+    if (cabecera.childElementCount) articulo.append(cabecera);
+    articulo.append(pintarEstadoFicha(f));
 
-    if (f.estado === "guardada") {
-      li.append(articulo);
-      return li;
-    }
+    if (f.estado === "guardada") return articulo;
     // Etapa 23: corresponde a algo que ya está en el catálogo; no se crea otra zapatilla con esta ficha.
     const resuelta = novedades().fichaResuelta(f);
     if (resuelta) {
@@ -862,8 +1093,7 @@
       for (const e of f.errores) errores.append(nodo("li", "", e.mensaje));
       articulo.append(errores);
     }
-    li.append(articulo);
-    return li;
+    return articulo;
   }
 
   function pintarEstadoFicha(f) {
@@ -1325,7 +1555,54 @@
     return item;
   }
 
+  /* Etapa 24 (correcciones): el bloqueo de la edición mientras se guarda el lote, con UN criterio para todos los caminos
+     de pintado (pintar, repintar una ficha, desplegar o plegar una tarjeta, cambiar de modo, ir a otra ficha, las
+     secciones de los módulos…). Antes solo se aplicaba a lo que existía al actualizar el pie: una ficha montada después
+     (desplegar en «Todas», «Ver sola», cambiar de modo o, ya desde la base, ir a otra ficha en «Una ficha») aparecía
+     editable y lo escrito se descartaba en silencio. Mientras se guarda:
+     - siguen disponibles las acciones que solo muestran: cerrar (con su confirmación), recoger la cabecera, ver el aviso,
+       el desplazamiento rápido, la navegación entre fichas del pie, el modo y desplegar, plegar o «Ver sola»;
+     - todo lo demás (campos, precios, casillas, opciones, categoría, fotos, selección, agrupar, quitar…) queda desactivado
+       (`disabled`; el menú de categoría, `aria-disabled` y no se abre) y marcado con data-bloqueo-guardado.
+     Al terminar, fallar o rechazarse el guardado se reactiva SOLO lo marcado: lo desactivado por su propio motivo
+     (data-bloqueado, o desactivado al pintarlo) sigue como estaba. Lo que se monta o se reactiva durante el guardado
+     recibe el bloqueo enseguida (alMutarDuranteGuardado), antes de que se pueda pulsar o escribir. */
+  // «sug-ampliar»: la miniatura de «Sugerir colores» que abre el visor de la foto (solo muestra). El resto de «sug-*» sí se bloquea.
+  const PRESENTACION = new Set(["cerrar", "cabecera", "aviso-ver", "fichas-modo", "ficha-desplegar", "ficha-sola", "fichas-plegar", "sug-ampliar"]);
+  const CONTROLES = "button, input, textarea, select, .selector-categoria > summary";
+  const soloPresenta = (n) => PRESENTACION.has(n.dataset.imp) || "desplazar" in n.dataset || Boolean(n.closest("#importador-salida, #importador-fichas-nav"));
+  function bloquearControl(n, si) {
+    if (n.tagName === "SUMMARY") { // un <summary> no admite «disabled»: se anuncia desactivado y no se abre (ver preparar)
+      if (si) n.setAttribute("aria-disabled", "true"); else n.removeAttribute("aria-disabled");
+    } else n.disabled = si;
+  }
+  const desactivado = (n) => (n.tagName === "SUMMARY" ? n.getAttribute("aria-disabled") === "true" : n.disabled);
+  function aplicarBloqueo(raiz) {
+    if (!raiz?.querySelectorAll) return;
+    const controles = raiz.matches(CONTROLES) ? [raiz] : raiz.querySelectorAll(CONTROLES);
+    for (const n of controles) {
+      if (soloPresenta(n)) continue;
+      if (n.dataset.bloqueado === "1") { // su propio bloqueo manda, también después del guardado
+        if (!desactivado(n)) bloquearControl(n, true);
+        delete n.dataset.bloqueoGuardado;
+      } else if (guardando) {
+        if (!desactivado(n)) { n.dataset.bloqueoGuardado = "1"; bloquearControl(n, true); }
+      } else if (n.dataset.bloqueoGuardado) {
+        delete n.dataset.bloqueoGuardado;
+        bloquearControl(n, false);
+      }
+    }
+  }
+  function alMutarDuranteGuardado(registros) {
+    if (!guardando) return;
+    for (const r of registros) {
+      if (r.type === "attributes") { if (!desactivado(r.target)) aplicarBloqueo(r.target); }
+      else for (const n of r.addedNodes) if (n.nodeType === 1) aplicarBloqueo(n);
+    }
+  }
+
   function pintarPie() {
+    aplicarBloqueo($("#importador")); // también sin lote a la vista (p. ej. el lote se cerró durante el guardado)
     const guardar = $("#importador-guardar");
     if (!guardar) return;
     // Sin lote a la vista (lista de borradores, o el borrador sigue en otra pestaña) no hay nada que guardar.
@@ -1334,21 +1611,13 @@
     if (sinLote) return;
     // Lo que se ve es lo que hay preparado: la ficha vacía de trabajo no cuenta como una zapatilla por guardar.
     const marcadas = lote.fichas.filter((f) => porCrear(f) && conContenido(f)).length;
-    // El mismo texto de siempre; en pantallas estrechas se ve la forma corta («Guardar (N)»).
+    // El mismo texto de siempre; en el celular se ve la forma corta («Guardar (N)»); el nombre accesible es el completo.
     // Un solo elemento dentro del botón: el espacio entre elementos flexibles del botón no separa las palabras.
     const textoGuardar = nodo("span");
-    // En pantallas estrechas se ve «Guardar lote (N)»; el nombre accesible es el completo.
-    textoGuardar.append("Guardar lote", nodo("span", "importador-pie-largo", " como oculto"), marcadas ? ` (${marcadas})` : "");
+    textoGuardar.append("Guardar", nodo("span", "importador-pie-largo", " lote como oculto"), marcadas ? ` (${marcadas})` : "");
     guardar.replaceChildren(textoGuardar);
     guardar.setAttribute("aria-label", guardar.textContent);
-    pintarNavFichas();
-    document.querySelectorAll("#importador button, #importador input, #importador textarea").forEach((n) => {
-      // Cambiar de ficha solo muestra: también mientras se guarda (igual que las vistas).
-      if (n.closest("#importador-salida") || n.closest("#importador-fichas-nav")) return;
-
-      const bloquear = (guardando && !n.matches('[data-imp="cerrar"]')) || n.dataset.bloqueado === "1";
-      if (n.disabled !== bloquear) n.disabled = bloquear;
-    });
+    pintarNavFichas(); // solo muestra: sus botones no se bloquean
   }
 
   // Repinta una ficha conservando el foco y la posición del cursor.
@@ -1358,14 +1627,18 @@
   function reabrirMenus(ids) {
     for (const id of ids) { const d = document.getElementById(id); if (d && !d.open) d.open = true; }
   }
-  function repintarFicha(f) {
+  /* Etapa 24: solo el elemento de la ficha (en «Todas», su tarjeta, plegada o desplegada), conservando el foco, el
+     cursor y los menús abiertos. true si estaba en la página. Desplegar o plegar usa solo esto: no guarda nada. */
+  function reemplazarFicha(f) {
     const actual = document.getElementById(`imp-${f.clave}`);
-    if (!actual) return;
+    if (!actual) return false;
     const activo = document.activeElement;
     const id = activo && actual.contains(activo) ? activo.id : null;
     const seleccion = id && typeof activo.selectionStart === "number" ? [activo.selectionStart, activo.selectionEnd] : null;
     const abiertos = menusAbiertos(actual);
-    actual.replaceWith(pintarFicha(f));
+    const nuevo = modoFichas() === "todas" ? pintarTarjeta(f) : pintarFicha(f);
+    actual.replaceWith(nuevo);
+    aplicarBloqueo(nuevo); // etapa 24 (correcciones): nace con el bloqueo vigente (p. ej. desplegada durante el guardado)
     reabrirMenus(abiertos);
     if (id) {
       const n = document.getElementById(id);
@@ -1374,6 +1647,10 @@
         if (seleccion && typeof n.setSelectionRange === "function") { try { n.setSelectionRange(...seleccion); } catch { /* tipo sin selección */ } }
       }
     }
+    return true;
+  }
+  function repintarFicha(f) {
+    if (!reemplazarFicha(f)) return;
     // Los destinos del reparto de fotos dependen de los nombres y de las fotos de las fichas.
     if (lote.reparto?.items.length) repintarReparto();
     novedades().repintarLuego();
@@ -1382,7 +1659,9 @@
   }
   // Las coincidencias de las demás fichas dependen de la marca y el modelo de esta.
   function repintarOtras(f) {
-    for (const o of lote.fichas) if (o !== f) repintarFicha(o);
+    // Etapa 24: en «Todas», las plegadas no muestran coincidencias: solo se repintan las desplegadas.
+    const todas = modoFichas() === "todas";
+    for (const o of lote.fichas) if (o !== f && (!todas || vistaFichas.abiertas.has(o.clave))) repintarFicha(o);
     // La lista de destinos de los ajustes muestra la marca, el modelo y el público de cada ficha.
     repintarAjustes();
   }
@@ -1401,8 +1680,9 @@
     const caja = $("#importador-resultado");
     caja.className = `editor-resultado es-${tipo}`;
     caja.replaceChildren();
-    /* Rediseño: un aviso largo se ve compacto (una o dos líneas) y se despliega con «Ver todo». Los errores y las
-       advertencias que piden una decisión (con acciones) se ven enteros. */
+    /* Rediseño: un aviso largo se ve compacto (en el celular, una línea) y se despliega con «Ver aviso» (etapa 24: antes
+       «Ver todo», que se confundía con «Todas las fichas»). Los errores y las advertencias que piden una decisión (con
+       acciones) se ven enteros. */
     const mas = $("#importador-resultado-mas");
     if (mas) mas.hidden = true;
     if (!textoMensaje) return;
@@ -1410,7 +1690,7 @@
     if (mas && textoMensaje.length > 80 && !acciones.length && tipo !== "error") {
       caja.classList.add("es-plegado");
       mas.hidden = false;
-      mas.textContent = "Ver todo";
+      mas.textContent = "Ver aviso";
       mas.setAttribute("aria-expanded", "false");
     }
     if (acciones.length) {
@@ -2388,6 +2668,7 @@
       }
     } finally {
       guardando = false;
+      aplicarBloqueo($("#importador")); // etapa 24 (correcciones): recupera lo bloqueado por el guardado, también sin lote
       if (lote) {
         // Una ficha guardada deja de ser editable y de recibir ajustes: si estaba elegida, se dice.
         const salen = lote.destinos ? lote.fichas.filter((f) => !editable(f) && lote.destinos.has(f.clave)) : [];
@@ -2632,7 +2913,7 @@
     lote.avisoDestinos = lote.destinos?.delete(f.clave) ? `Se quitó la ficha ${numero(f)} (${etiquetaFicha(f)}), que estaba elegida para los ajustes.` : "";
     lote.fichas = lote.fichas.filter((x) => x !== f);
     for (const o of lote.fichas) o.distintaDe.delete(f.clave);
-    asegurarPagina(lote.fichas[Math.min(i, lote.fichas.length - 1)]?.clave);
+    asegurarPagina(lote.fichas[Math.min(i, lote.fichas.length - 1)]?.clave, { desplegar: false }); // en «Todas», la vecina no se despliega sola
     pintar();
     const siguiente = lote.fichas[Math.min(i, lote.fichas.length - 1)];
     document.getElementById(`imp-${siguiente.clave}-titulo`)?.scrollIntoView({ block: "center" });
@@ -5572,18 +5853,24 @@
     // Etapa 24: cambiar de página o ir a una ficha solo muestra; también mientras se guarda.
     if (accion === "ficha-activa" || accion === "fichas-ir") { irAFicha(b.dataset.ficha); return; }
     if (accion === "fichas-lista") { alternarListaFichas(); return; }
-    // Etapa 24: «Sugerir colores» (sus acciones empiezan por «sug-»). Aplicar espera a que termine un guardado.
-    if (accion.startsWith("sug-")) { if (!guardando || ["sug-detener"].includes(accion)) sugerir().alClic(accion, b); return; }
+    // Etapa 24: «Una ficha» / «Todas las fichas», desplegar o plegar tarjetas y «Ver sola» (solo muestran).
+    if (accion === "fichas-modo") { cambiarModo(b.dataset.modo === "todas" ? "todas" : "una", null, { desdeSelector: Boolean(b.closest("#imp-fichas-modo")) }); return; }
+    if (accion === "ficha-desplegar") { alternarTarjeta(b.dataset.ficha); return; }
+    if (accion === "ficha-sola") { cambiarModo("una", b.dataset.ficha); return; }
+    if (accion === "fichas-plegar") { plegarTodas(); return; }
+    // Etapa 24: «Sugerir colores» (sus acciones empiezan por «sug-»). Aplicar espera a que termine un guardado; ampliar
+    // la foto de una fila solo muestra y funciona también mientras se guarda.
+    if (accion.startsWith("sug-")) { if (!guardando || ["sug-detener", "sug-ampliar"].includes(accion)) sugerir().alClic(accion, b); return; }
     // Rediseño: navegar entre secciones y desplegar un aviso largo (solo muestran: también mientras se guarda).
     if (accion === "ir-seccion") { irASeccion(b.dataset.seccion); return; }
     if (accion === "aviso-ver") {
       const caja = $("#importador-resultado");
       const abierto = caja.classList.toggle("es-plegado") === false;
-      b.textContent = abierto ? "Ver menos" : "Ver todo";
+      b.textContent = abierto ? "Plegar aviso" : "Ver aviso";
       b.setAttribute("aria-expanded", String(abierto));
       return;
     }
-    if (accion === "ficha-manual") { escribirAMano(); return; }
+    if (accion === "ficha-manual") { if (!guardando) escribirAMano(); return; } // puede crear una ficha: no mientras se guarda
     // Abrir una fuente lleva a «Revisar»; comparar con el inventario, a «Novedades» (después se sigue como siempre).
     if (["chat-abrir", "pdf-abrir", "pegado-abrir"].includes(accion)) irAVista("revisar", { foco: false });
     if (["nov-abrir", "ver-novedad"].includes(accion)) irAVista("novedades", { foco: false });
@@ -6144,6 +6431,8 @@
     temporizadores.clear();
     // Lo último que se escribió queda en el borrador local antes de cerrar.
     if (lote && persistencia.estado !== "desconectado") guardarBorrador();
+    // El visor de fotos (encima del importador) se cierra con él: también al cerrar sesión o perder el acceso.
+    window.GamaTallaVisorFoto?.cerrar({ devolverFoco: false });
     if (dialogo?.open) { dialogo.close(); comun().liberarFondo(); }
     $("#importador-cuerpo")?.replaceChildren();
     const destino = origen?.isConnected ? origen : $("#boton-importar");
@@ -6234,12 +6523,17 @@
     const dialogo = $("#importador");
     if (!dialogo) return;
     $("#importador-formulario").addEventListener("submit", (e) => { e.preventDefault(); if (lote && !vistaBorradores) guardarLote(); });
+    /* Etapa 24 (correcciones): lo que se monta o se reactiva mientras se guarda recibe el bloqueo antes de que se pueda
+       usar (todos los caminos de pintado, también los de los módulos). Un menú de categoría bloqueado no se abre. */
+    new MutationObserver(alMutarDuranteGuardado).observe(dialogo, { childList: true, subtree: true, attributes: true, attributeFilter: ["disabled"] });
+    dialogo.addEventListener("click", (e) => { if (e.target.closest?.('summary[aria-disabled="true"]')) e.preventDefault(); }, true);
     dialogo.addEventListener("click", alClic);
     // Rediseño: la sección marcada en la navegación sigue a lo que se mira.
     $("#importador-cuerpo")?.addEventListener("scroll", alDesplazar, { passive: true });
     dialogo.addEventListener("pointerdown", () => { pulsando = true; }, true);
     for (const tipo of ["pointerup", "pointercancel"]) window.addEventListener(tipo, () => { pulsando = false; }, true);
     dialogo.addEventListener("input", alEscribir);
+    dialogo.addEventListener("focusin", alEnfocarFicha); // etapa 24: en «Todas», la ficha en la que se trabaja es la actual
     // Etapa 23: Intro en los campos de «Novedades» (buscar, proveedor, precio) no envía el formulario del lote.
     dialogo.addEventListener("keydown", (e) => {
       // Etapa 24: Escape cierra primero la lista de fichas del pie (sin cerrar el importador).

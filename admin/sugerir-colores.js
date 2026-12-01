@@ -13,8 +13,12 @@
  *
  * Qué cambia y qué no
  *  - Nada cambia hasta «Aplicar elegidas», y solo en el borrador del lote (el inventario no se toca).
- *  - Un nombre corregido a mano (o ya confirmado) no se sustituye nunca; el tono del círculo solo se pone si el
- *    color no tenía uno, y «Círculo / Foto» no se toca. Dos colores con el mismo nombre siguen siendo dos colores.
+ *  - Aplicar cambia SOLO el nombre de los colores elegidos. Un nombre corregido a mano (o ya confirmado) no se
+ *    sustituye nunca. El tono del círculo (muestra) y «Círculo / Foto» no se tocan nunca desde aquí: se eligen en la
+ *    ficha o en «Ajustes del lote». Un recuerdo antiguo que traiga un tono sigue siendo válido (se lee, se exporta y se
+ *    importa igual), pero ese tono no se aplica. Dos colores con el mismo nombre siguen siendo dos colores.
+ *  - La miniatura de cada fila abre la foto en el visor común (visor-foto.js). Solo muestra: no elige, no aplica, no
+ *    recuerda ni guarda, y funciona también mientras se guarda el lote.
  *
  *  - Solo se aplica en las fichas del alcance actual («Solo la ficha actual» o «Las fichas que elijas»): lo que se ve,
  *    lo que se cuenta, lo que se elige y lo que se aplica coinciden. Lo de otras fichas se conserva sin aplicarse.
@@ -298,7 +302,7 @@
       const vistos = {};
       if (memoria) for (const h of huellas) vistos[h] = m.lista.filter((r) => r.proveedor === contexto.proveedor && r.exacta === h).map((r) => r.id);
       const origen = { ...contexto, memoria, vistos };
-      const base = { ficha: f.clave, color: c.clave, foto: foto?.clave || "", nombreAntes: c.color.trim(), fuente: "", propuesta: "", tono: "", usarTono: false,
+      const base = { ficha: f.clave, color: c.clave, foto: foto?.clave || "", nombreAntes: c.color.trim(), fuente: "", propuesta: "",
         estado: "revisar", nota: "", elegida: false, editado: false, opciones: [], aplicada: false, origen };
       const nombres = recordados(m, contexto.proveedor, huellas);
       const ilegible = Boolean(contexto.proveedor && huellas.length && m.ok === false);
@@ -306,7 +310,7 @@
       if (previa && previa.editado && !previa.aplicada && previa.foto === base.foto && previa.nombreAntes === base.nombreAntes) {
         const otros = nombres.filter((r) => claveNombre(r.nombre) !== claveNombre(previa.propuesta));
         if (otros.length && !nombres.some((r) => claveNombre(r.nombre) === claveNombre(previa.propuesta))) {
-          return { ...previa, origen, estado: "revisar", elegida: false, opciones: otros.map((r) => ({ nombre: r.nombre, tono: r.tono })),
+          return { ...previa, origen, estado: "revisar", elegida: false, opciones: otros.map((r) => ({ nombre: r.nombre })),
             nota: `Escribiste «${previa.propuesta}». Con ${quien(contexto.proveedor)} confirmaste antes ${citar(otros)} para esta misma foto: elige cuál usar.` };
         }
         const cambio = !mismo(previa.origen, contexto) ? ` Tu nombre se conserva y ahora se comprueba con ${quien(contexto.proveedor)}.` : "";
@@ -317,7 +321,7 @@
         // foto (p. ej., se aplicó sin poder leerla), se muestra el conflicto para resolverlo expresamente.
         const otros = nombres.filter((r) => claveNombre(r.nombre) !== claveNombre(c.color));
         if (otros.length) {
-          return { ...base, fuente: "memoria", estado: "revisar", opciones: [{ nombre: c.color.trim(), tono: String(c.muestra).trim() }, ...otros.map((r) => ({ nombre: r.nombre, tono: r.tono }))],
+          return { ...base, fuente: "memoria", estado: "revisar", opciones: [{ nombre: c.color.trim() }, ...otros.map((r) => ({ nombre: r.nombre }))],
             nota: `En la ficha está «${c.color.trim()}» y con ${quien(contexto.proveedor)} confirmaste antes ${citar(otros)} para esta misma foto. Elige cuál recordar: «${c.color.trim()}» deja la ficha como está.` };
         }
         return { ...base, estado: "confirmado", propuesta: c.color.trim(), nota: "Nombre escrito o confirmado a mano: se conserva." };
@@ -332,11 +336,12 @@
       }
       if (nombres.length === 1) {
         const r = nombres[0];
-        return { ...base, fuente: "memoria", propuesta: r.nombre, tono: r.tono, usarTono: Boolean(r.tono) && !String(c.muestra).trim(), estado: "sugerencia", elegida: !igual(r.nombre),
+        // Solo el nombre: el tono que pudiera traer un recuerdo antiguo no se propone ni se aplica.
+        return { ...base, fuente: "memoria", propuesta: r.nombre, estado: "sugerencia", elegida: !igual(r.nombre),
           nota: igual(r.nombre) ? "Ya está en la ficha: aplicarlo lo confirma." : "" };
       }
       if (nombres.length > 1) {
-        return { ...base, fuente: "memoria", estado: "revisar", opciones: nombres.map((r) => ({ nombre: r.nombre, tono: r.tono })),
+        return { ...base, fuente: "memoria", estado: "revisar", opciones: nombres.map((r) => ({ nombre: r.nombre })),
           nota: "Para esta misma foto confirmaste nombres distintos: elige uno o escríbelo." };
       }
       if (!foto) return { ...base, nota: "Sin foto y sin color en el mensaje: escribe el nombre." };
@@ -355,7 +360,7 @@
       if (fila.editado) return; // lo que la persona escribió en el asistente manda
       const aviso = fila.ilegible ? " No pudimos consultar los nombres confirmados de este navegador: compruébalo." : "";
       if (r?.estado === "propuesta") {
-        Object.assign(fila, { fuente: "imagen", propuesta: r.nombre, tono: TONO.test(r.tono || "") ? r.tono : "", usarTono: false, estado: fila.ilegible ? "revisar" : "sugerencia", elegida: false,
+        Object.assign(fila, { fuente: "imagen", propuesta: r.nombre, estado: fila.ilegible ? "revisar" : "sugerencia", elegida: false,
           nota: `Estimación aproximada a partir de la foto: revísala antes de aplicarla.${aviso}` });
       } else {
         Object.assign(fila, { fuente: "imagen", propuesta: "", estado: "revisar", elegida: false, nota: `${r?.motivo || "No se pudo analizar la foto."} Escribe el nombre si lo sabes.${aviso}` });
@@ -475,8 +480,7 @@
         c.color = nombre;
         c.editados.add("color");
         c.revisar.delete("color");
-        // El tono solo se pone si el color no tenía uno (nunca sustituye uno elegido); «Círculo / Foto» no cambia.
-        if (fila.usarTono && TONO.test(fila.tono || "") && !String(c.muestra).trim()) { c.muestra = fila.tono.toUpperCase(); c.errorTono = ""; }
+        // Solo el nombre: el tono del círculo (muestra) y «Círculo / Foto» quedan como los dejó la persona.
         Object.assign(fila, { estado: "confirmado", aplicada: true, editado: false, nombreAntes: nombre, propuesta: nombre, opciones: [], nota: "Aplicado al borrador del lote." });
         aplicadas.push(c);
         fichas.add(ref.ficha);
@@ -519,7 +523,7 @@
             for (const k of lista) fila.origen.vistos[k.exacta] = k.actuales.map((x) => x.id); // lo vigente: elegir ahora es una decisión sobre ESTO
             const otros = actuales.filter((x) => claveNombre(x.nombre) !== claveNombre(fila.propuesta));
             Object.assign(fila, { estado: "revisar", fuente: "memoria", elegida: false,
-              opciones: [{ nombre: fila.propuesta, tono: "" }, ...otros.map((x) => ({ nombre: x.nombre, tono: x.tono }))],
+              opciones: [{ nombre: fila.propuesta }, ...otros.map((x) => ({ nombre: x.nombre }))],
               nota: `Aplicado al borrador como «${fila.propuesta}», pero no se recordó: desde tu revisión, lo confirmado para esta misma foto con ${quien(contexto.proveedor)} cambió${otros.length ? ` (ahora: ${citar(otros)})` : ""}. Elige cuál recordar.` });
           }
           if (guardados.size) memoria.push(`Se recuerdan para estas fotos con ${ctx.nombreProveedor(contexto.proveedor)}.`);
@@ -597,6 +601,54 @@
       const n = s.memoria.lista.filter((r) => r.proveedor === p).length;
       return `${n ? `${plural(n, "foto", "fotos")} con nombre confirmado` : "Todavía no hay fotos con nombre confirmado"} para ${ctx.nombreProveedor(p)} en este navegador.`;
     }
+    /* La miniatura de la fila. Con foto es UN botón (imagen completa + «Ampliar foto» debajo, fuera de la imagen) que la abre en el
+       visor (solo muestra; también mientras se guarda: importador.js trata «sug-ampliar» como presentación). Nada se superpone a la foto.
+       Sin foto, solo lo dice: no ofrece una ampliación que falle. */
+    function pintarMiniatura(f, c, i) {
+      const foto = principal(c);
+      if (!foto?.vistaPrevia) {
+        const vacia = nodo("span", "importador-sugerir-miniatura");
+        const marco = nodo("span", "importador-sugerir-marco");
+        marco.append(nodo("span", "importador-color-sinfoto", "Sin foto"));
+        vacia.append(marco);
+        return vacia;
+      }
+      const nombre = c.color.trim();
+      const b = boton("", "sug-ampliar", "importador-sugerir-miniatura importador-sugerir-ampliar", { color: c.clave });
+      b.id = `imp-sugerir-${c.clave}-ampliar`;
+      b.setAttribute("aria-label", `Ampliar la foto del color ${i + 1}${nombre ? ` («${nombre}»)` : ""} de la ficha ${ctx.numero(f)}`);
+      b.setAttribute("aria-haspopup", "dialog");
+      const marco = nodo("span", "importador-sugerir-marco");
+      const img = nodo("img");
+      img.src = foto.vistaPrevia;
+      img.alt = "";
+      img.loading = "lazy";
+      img.decoding = "async";
+      marco.append(img);
+      b.append(marco, nodo("span", "importador-sugerir-leyenda", "Ampliar foto"));
+      return b;
+    }
+    /* Abre en el visor la MISMA foto de la miniatura, con su mejor resolución disponible: los bytes optimizados de la foto
+       (los que se subirán) o, si ya se subió, su dirección. No cambia nada del asistente ni del lote. */
+    function ampliar(clave) {
+      const ref = ctx.colorDe(clave);
+      const foto = ref ? principal(ref.color) : null;
+      const visor = window.GamaTallaVisorFoto;
+      if (!foto?.vistaPrevia || !visor) return;
+      const { ficha: f, color: c } = ref;
+      const i = f.colores.indexOf(c);
+      const nombre = c.color.trim();
+      const volver = `imp-sugerir-${clave}-ampliar`;
+      visor.abrir({
+        blob: foto.blob instanceof Blob ? foto.blob : null,
+        url: foto.vistaPrevia,
+        titulo: `Ficha ${ctx.numero(f)} · Color ${i + 1}${nombre ? ` · ${nombre}` : ""}`,
+        detalle: ctx.etiquetaFicha(f),
+        alt: `Foto del color ${i + 1}${nombre ? ` («${nombre}»)` : ""} de la ficha ${ctx.numero(f)}`,
+        // Al cerrar, el foco vuelve a la miniatura (o a la que la sustituyó si el asistente se repintó).
+        volver: () => document.getElementById(volver) || document.querySelector("#imp-sugerir > summary")
+      });
+    }
     function pintarFila(fila) {
       const ref = ctx.colorDe(fila.color);
       if (!ref) return null;
@@ -607,14 +659,12 @@
       const estadoVisto = caduca ? "revisar" : fila.estado;
       const li = nodo("li", `importador-sugerir-fila es-${estadoVisto}${caduca ? " es-caduca" : ""}`);
       li.id = `imp-sugerir-${c.clave}`;
-      const foto = principal(c);
-      const mini = nodo("span", "importador-color-foto");
-      if (foto?.vistaPrevia) { const img = nodo("img"); img.src = foto.vistaPrevia; img.alt = `Foto principal del color ${i + 1}`; img.loading = "lazy"; img.decoding = "async"; mini.append(img); }
-      else mini.append(nodo("span", "importador-color-sinfoto", "Sin foto"));
+      const mini = pintarMiniatura(f, c, i);
       const datos = nodo("div", "importador-sugerir-datos");
       const cabeza = nodo("p", "importador-sugerir-cabeza");
       cabeza.append(nodo("span", "importador-sugerir-color", `Color ${i + 1} · ${c.color.trim() ? `ahora «${c.color.trim()}»` : "sin nombre"}`), nodo("span", `importador-chip es-${estadoVisto}`, ETIQUETA[estadoVisto] || ""));
       datos.append(cabeza);
+      const abajo = nodo("div", "importador-sugerir-abajo");
       if (fila.fuente && fila.estado !== "confirmado") { const fu = FUENTE[fila.fuente]; datos.append(nodo("p", "importador-sugerir-fuente", typeof fu === "function" ? fu(fila.origen?.proveedor) : fu)); }
       const editableFila = ["sugerencia", "revisar"].includes(fila.estado) && ctx.editable(f);
       if (editableFila) {
@@ -642,36 +692,20 @@
         entrada.dataset.color = c.clave;
         caja.append(label, entrada);
         fila1.append(elegir, caja);
-        datos.append(fila1);
+        abajo.append(fila1);
         if (fila.opciones.length && !caduca) {
           const opciones = nodo("div", "importador-sugerir-botones");
-          for (const o of fila.opciones) opciones.append(boton(`Usar «${o.nombre}»`, "sug-opcion", "boton boton-secundario boton-mini", { color: c.clave, nombre: o.nombre, tono: o.tono || "" }));
-          datos.append(opciones);
-        }
-        if (fila.tono) {
-          if (String(c.muestra).trim()) datos.append(nodo("p", "campo-ayuda", `El tono del círculo ya está elegido (${c.muestra.trim()}): no se cambia.`));
-          else {
-            const l = nodo("label", "casilla importador-sugerir-tono");
-            const k2 = nodo("input");
-            k2.type = "checkbox";
-            k2.id = `imp-sugerir-${c.clave}-tono`;
-            k2.checked = fila.usarTono;
-            k2.dataset.sug = "tono";
-            k2.dataset.color = c.clave;
-            const muestra = nodo("span", "importador-sugerir-muestra");
-            muestra.style.background = fila.tono;
-            muestra.setAttribute("aria-hidden", "true");
-            l.append(k2, muestra, nodo("span", "", `Usar también el tono ${fila.tono} para el círculo (podrás cambiarlo en la ficha)`));
-            datos.append(l);
-          }
+          for (const o of fila.opciones) opciones.append(boton(`Usar «${o.nombre}»`, "sug-opcion", "boton boton-secundario boton-mini", { color: c.clave, nombre: o.nombre }));
+          abajo.append(opciones);
         }
       } else if (fila.estado === "confirmado") datos.append(nodo("p", "importador-sugerir-fuente", `«${fila.propuesta}»`));
       if (caduca) {
         const a = contextoActual();
         const sesion = fila.origen?.ambito !== a.ambito ? " en otra sesión" : "";
-        datos.append(nodo("p", "campo-ayuda importador-sugerir-caduca", `Se buscó con ${quien(fila.origen?.proveedor)}${sesion}; ahora es ${quien(a.proveedor)}. No se aplica ni se recuerda hasta volver a buscar (lo que escribiste se conserva).`));
-      } else if (fila.nota) datos.append(nodo("p", "campo-ayuda", fila.nota));
+        abajo.append(nodo("p", "campo-ayuda importador-sugerir-caduca", `Se buscó con ${quien(fila.origen?.proveedor)}${sesion}; ahora es ${quien(a.proveedor)}. No se aplica ni se recuerda hasta volver a buscar (lo que escribiste se conserva).`));
+      } else if (fila.nota) abajo.append(nodo("p", "campo-ayuda", fila.nota));
       li.append(mini, datos);
+      if (abajo.childElementCount) li.append(abajo);
       return li;
     }
     /* Resultados del ALCANCE ACTUAL: solo sus fichas se ven, se cuentan, se eligen y se aplican. Las propuestas de otras
@@ -729,7 +763,7 @@
       aplicarB.id = "imp-sugerir-aplicar";
       desactivar(aplicarB, !elegidas);
       acciones.append(todas, ninguna, aplicarB);
-      caja.append(acciones, nodo("p", "campo-ayuda", "Aplicar solo cambia el nombre (y, si lo marcas, el tono del círculo) en el borrador del lote, y solo en las fichas del alcance actual. Los nombres corregidos a mano no se sustituyen. Con un proveedor, además se recuerda para la misma foto, salvo si su memoria no se pudo leer o cambió desde tu revisión (entonces se avisa)."));
+      caja.append(acciones, nodo("p", "campo-ayuda", "Aplicar solo cambia el nombre en el borrador del lote, y solo en las fichas del alcance actual (el tono del círculo y «Círculo / Foto» no cambian). Los nombres corregidos a mano no se sustituyen. Con un proveedor, además se recuerda para la misma foto, salvo si su memoria no se pudo leer o cambió desde tu revisión (entonces se avisa)."));
       return caja;
     }
     function pintar() {
@@ -800,6 +834,7 @@
     // ---------------------------------------------------------------- eventos (los reparte importador.js)
     function alClic(accion, b) {
       const s = estado();
+      if (accion === "sug-ampliar") { ampliar(b.dataset.color); return true; } // solo muestra
       if (accion === "sug-buscar") { buscar(); return true; }
       if (accion === "sug-detener") { detener(); return true; }
       if (accion === "sug-aplicar") { aplicar(); return true; }
@@ -810,7 +845,7 @@
       if (accion === "sug-elegir-ninguna") { for (const x of filasDelAlcance(s)) x.elegida = false; repintar(); return true; }
       if (accion === "sug-opcion") {
         const fila = s.filas.get(b.dataset.color);
-        if (fila && vigente(fila)) Object.assign(fila, { propuesta: b.dataset.nombre, tono: TONO.test(b.dataset.tono) ? b.dataset.tono : "", usarTono: false, editado: true, elegida: true });
+        if (fila && vigente(fila)) Object.assign(fila, { propuesta: b.dataset.nombre, editado: true, elegida: true });
         repintar({ foco: `#imp-sugerir-${b.dataset.color}-nombre` });
         return true;
       }
@@ -826,7 +861,6 @@
       const fila = s.filas.get(n.dataset.color);
       if (!fila) return true;
       if (tipo === "elegir") { fila.elegida = n.checked; repintar(); return true; }
-      if (tipo === "tono") { fila.usarTono = n.checked; return true; }
       if (tipo === "nombre") {
         fila.propuesta = n.value.slice(0, NOMBRE_MAX);
         fila.editado = true;

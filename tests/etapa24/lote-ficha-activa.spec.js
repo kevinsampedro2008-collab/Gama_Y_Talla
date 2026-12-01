@@ -107,8 +107,10 @@ test('15 fichas (una de 13 colores): una ficha activa con todas sus fotos a la v
   // «Más fichas»: las 15 con número, nombre y estado; ir a la última; Escape cierra la lista sin cerrar el importador.
   await nav(page).getByRole('button', { name: /^Más fichas/ }).click();
   const lista = nav(page).locator('#importador-fichas-lista');
-  await expect(lista.getByRole('button')).toHaveCount(15);
-  await expect(lista.getByRole('button').first()).toContainText('Ficha 1 · NIKE TRECE P24 · Unisex · 13 colores');
+  // Etapa 24: la cabecera de la lista lleva además «Ver todas como tarjetas» (cambia de modo; no es una ficha).
+  await expect(lista.getByRole('button', { name: /^Ficha \d+ · / })).toHaveCount(15);
+  await expect(lista.getByRole('button', { name: 'Ver todas como tarjetas' })).toHaveCount(1);
+  await expect(lista.getByRole('button', { name: /^Ficha \d+ · / }).first()).toContainText('Ficha 1 · NIKE TRECE P24 · Unisex · 13 colores');
   await page.keyboard.press('Escape');
   await expect(lista).toBeHidden();
   await expect(importador(page)).toBeVisible();
@@ -197,9 +199,10 @@ test('celular y computador: el pie con la ficha actual, «Más fichas» y «Guar
       if (n > 1) expect(medidas.accesos, contexto).toContain(n - 1);
       if (n < 15) expect(medidas.accesos, contexto).toContain(n + 1);
       expect(medidas.accesos.every((k) => k >= 1 && k <= 15), contexto).toBe(true);
-      // En celular (navegación en su propia fila): exactamente la anterior, la actual y la siguiente.
-      if (ancho < 600) expect(medidas.accesos, contexto).toEqual(n === 1 ? [1, 2] : n === 15 ? [14, 15] : [n - 1, n, n + 1]);
-      if (ancho >= 600 && n === 8) expect(medidas.accesos.length, contexto).toBeGreaterThan(3);
+      // En celular y tableta (etapa 24, pie compacto: la navegación comparte fila con el guardado): exactamente la
+      // anterior, la actual y la siguiente. En el computador, además, las cercanas que caben.
+      if (ancho < 900) expect(medidas.accesos, contexto).toEqual(n === 1 ? [1, 2] : n === 15 ? [14, 15] : [n - 1, n, n + 1]);
+      if (ancho >= 1366 && n === 8) expect(medidas.accesos.length, contexto).toBeGreaterThan(3);
     }
     // Cambiar directamente a la vecina desde el pie (sin abrir «Más fichas»).
     await acceso(page, 14).click();

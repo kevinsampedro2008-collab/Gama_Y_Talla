@@ -33,9 +33,9 @@ reglas son los de siempre.
   acción principal con su cantidad y, en pantallas estrechas, «Más acciones (N)»: un menú con quitar o eliminar la
   selección, deshacer, ver pendientes y ver en el lote; en escritorio esas acciones van en línea). En Lote y Novedades
   la barra del chat no ocupa sitio y lo principal es «Guardar». Etiquetas visibles breves en celular («Seleccionar
-  todo», «Añadir listas (N)», «Guardar lote (N)»); el nombre accesible es el completo («Seleccionar todo: N
+  todo», «Añadir listas (N)», «Guardar (N)» desde la etapa 24); el nombre accesible es el completo («Seleccionar todo: N
   publicaciones de esta vista», que siguen siendo todas las de la vista filtrada, también las no pintadas). Los avisos
-  rutinarios se ven en una línea con «Ver todo»; los que piden decidir, enteros.
+  rutinarios se ven en una línea con «Ver aviso» (etapa 24; antes «Ver todo»); los que piden decidir, enteros.
 - **Colores (etapa 24):** en la ficha del lote y en el editor, **todos los colores a la vista**, uno debajo de otro,
   cada uno con su tarjeta completa que empieza por lo principal: foto principal, nombre, precio y tallas (sin elegir
   miniaturas ni abrir nada). Galerías, orden, disponibilidad, precios y acciones siguen en la tarjeta. Un error lleva
@@ -56,12 +56,12 @@ reglas son los de siempre.
 | Revisión del chat, PDF y pegado (periodo, vistas, proveedor, propuestas, modelos, equivalencias, excluidos) | Seguido, antes de las fichas | Vista Revisar |
 | Seleccionar todo / Añadir al lote / Añadir seleccionadas listas | Barra del pie (varias filas) | Barra del pie en Revisar, a la vista |
 | Quitar o eliminar la selección, deshacer, ver pendientes, ver en el lote | Barra del pie | Barra: en línea (escritorio) o «Más acciones» (celular) |
-| Ajustes para varias fichas, fotos por lote, fichas | Seguido | Vista Lote (etapa 24: una ficha activa; pie «Ficha 1, 2…» y «Más fichas») |
+| Ajustes para varias fichas, fotos por lote, fichas | Seguido | Vista Lote (etapa 24: «Una ficha» con pie «‹ 8 · Ficha 9 · 10 ›» y «Más fichas», o «Todas las fichas» en tarjetas) |
 | Colores de una ficha / del editor | Todos abiertos | Etapa 24: todos a la vista como tarjetas (foto, nombre, precio y tallas arriba) |
 | Sugerir colores | — | Etapa 24: vista Lote, «Sugerir colores» (plegable) |
 | Guardar lote como oculto | Pie | Pie (principal en Lote; cuenta fichas con contenido) |
 | Novedades y diferencias (comparar, decidir, aplicar, memoria) | Sección antes de las fichas | Vista Novedades (también desde «Comparar con mi inventario») |
-| Avisos | Pie, enteros | Pie, compactos con «Ver todo» (los que piden decidir, enteros) |
+| Avisos | Pie, enteros | Pie, compactos con «Ver aviso» (los que piden decidir, enteros; sin aviso, sin fila) |
 | Editor: datos, colores, plazo | Datos, plazo, colores | Datos, colores, publicación y duración; resumen en escritorio |
 
 ## Etapa 24 · Colores, navegación del lote, desplazamiento, «Cambiar estado» y avisos
@@ -92,9 +92,38 @@ análisis de la foto **nunca vienen preseleccionadas**. Un color dudoso puede qu
 
 - solo cambia el **borrador** del lote (el inventario, al guardar el lote, como siempre);
 - **no sustituye nunca** un nombre escrito o corregido a mano (tampoco si se corrigió mientras se analizaba);
-- el tono sugerido solo se pone si lo marcas («Usar también el tono #… para el círculo») y el color no tenía uno;
-  **«Círculo / Foto» no cambia**;
+- cambia **solo el nombre** de los colores elegidos: **el tono del círculo (`muestra`) y «Círculo / Foto» no
+  cambian nunca** desde aquí (se eligen en la ficha o en «Ajustes del lote»). Ya no existe «Usar también el tono #…
+  para el círculo». Un recuerdo antiguo que traiga un tono sigue siendo válido (se lee, se exporta y se importa igual),
+  pero ese tono no se propone ni se aplica; los tonos que ya configuraste en tus fichas se conservan;
 - dos colores con el mismo nombre (dos «NEGRO») siguen siendo **dos colores**.
+
+**Ver la foto en grande:** la miniatura de cada fila (de 96 a 112 px en celular, algo mayor en computador, siempre la foto **completa** y
+sin deformar, para reconocer la zapatilla sin abrirla) es un botón con «Ampliar foto» debajo de la imagen —nada se
+superpone a la foto— que abre esa foto en un visor (`visor-foto.js`), para escribir el nombre mirando la foto sin
+buscar el color en la ficha. En la tarjeta, arriba van la foto y los datos del color; debajo, «Elegir» y «Nombre
+propuesto» con todo el ancho. Sin foto, la fila dice «Sin foto» y no ofrece ampliar.
+
+- Muestra la foto **completa** al abrir, con sus proporciones y con la **mejor resolución disponible de esa misma foto**
+  (los bytes optimizados que se subirán, o su dirección si ya se subió; no la miniatura reducida). Nunca la amplía por
+  encima de su tamaño real al ajustarla. Sin filtros ni cambios de color.
+- **Celular:** pantalla completa con fondo oscuro sobrio, el nombre de la foto y **«Cerrar»** siempre arriba, y abajo
+  «−», el nivel, «+» y «Ajustar imagen» (áreas de 44 px). Pellizcar o doble toque para acercar; arrastrar para mover.
+  Respeta las áreas seguras y se reajusta al girar el celular o cambiar el tamaño. **Computador:** un recuadro centrado;
+  rueda o doble clic para acercar, arrastrar para mover; un clic fuera del recuadro lo cierra.
+- **Teclado:** + y − acercan y alejan, 0 ajusta, las flechas mueven y **Escape cierra solo el visor** (el importador
+  sigue abierto y la página de fondo, bloqueada). El zoom general del navegador (Ctrl/⌘ con + o −, Ctrl con la rueda)
+  no se toca.
+- **Solo muestra:** abrir, acercar o cerrar no elige, no cambia nombres, no aplica, no recuerda, no guarda ni analiza.
+  Al cerrar, lo escrito, las casillas y la posición de lectura siguen igual y el foco vuelve a la miniatura (o a la que
+  la sustituyó si el asistente se repintó). Cerrar el importador o perder la sesión cierra también el visor.
+- **Mientras se guarda el lote** el visor sigue disponible («sug-ampliar» es una acción de presentación, la única
+  «sug-*» autorizada); los nombres, las casillas y las acciones de aplicar siguen bloqueados, también en lo que se
+  repinta durante el guardado.
+- Es **un único visor** para todo el panel (se crea al primer uso). La foto grande se carga al pedirla; si llega tarde
+  la de una apertura anterior, se descarta. Solo libera la URL `blob:` que crea él mismo: no toca las de las
+  miniaturas ni las fotos del borrador. Si la foto no se puede cargar, lo dice dentro del visor y cerrarlo no cambia
+  nada más.
 
 **Contexto de cada propuesta:** cada fila guarda el lote, el ámbito (proyecto y usuario), el proveedor, si la memoria se
 pudo leer y qué nombres había recordados para cada foto cuando se buscó. Si cambia el proveedor (también al Perfil
@@ -161,16 +190,99 @@ El lote muestra **una ficha a la vez** (la activa), con **todos sus colores**: c
 formularios. Junto a «Guardar lote», **la anterior, la actual y la siguiente** («‹ 8 · Ficha 9 · 10 ›»; solo las que
 existen: en la primera no hay anterior ni en la última siguiente, y con una sola ficha no hay navegación), las demás
 cercanas con su número si caben en el ancho real del pie, y **«Más fichas»**, con la lista completa (número, nombre, colores y estado:
-errores, por revisar, guardada). Cambiar de ficha conserva lo escrito (ya está en el lote) y la posición de lectura de
+errores, por revisar, guardada) y, arriba, «Ver todas como tarjetas». Cambiar de ficha conserva lo escrito (ya está en el lote) y la posición de lectura de
 cada ficha; al volver desde otra vista sigue la misma ficha activa; si se quita la activa, pasa a serlo la siguiente (o
 la anterior, si era la última). Validar, guardar, el borrador, el respaldo y los ajustes en bloque cuentan **todas** las
 fichas; «Guardar lote» sigue siendo del lote entero. Un error, «Ver en el lote», «Ver pendientes» y Novedades llevan a
 su ficha, color y campo. Escape cierra la lista de fichas sin cerrar el importador. El nombre accesible de cada acceso
-lleva el número y la zapatilla («Ficha 8 · NIKE …»). La anterior nunca cede su sitio a la siguiente: lo imprescindible,
-con números de tres cifras («‹ 109 · Ficha 110 · 111 › · Más»), mide ≈ 253 px en celular y ≈ 336 px con las etiquetas
-largas; por debajo de 480 px y de 600 a 819 px no cabe junto a «Guardar lote», así que la navegación va en su propia
-fila, a todo lo ancho, y «Guardar lote» debajo: nunca se oculta «Guardar lote» (con su recuento), nada se amontona y
-todos los botones miden al menos 44 × 44 px.
+lleva el número y la zapatilla («Ficha 8 · NIKE …»). La anterior nunca cede su sitio a la siguiente, nunca se oculta
+«Guardar lote» (con su recuento), nada se amontona y todos los botones miden al menos 44 × 44 px. Cómo se reparten en
+filas: ver «Pie compacto».
+
+### Pie compacto (celular)
+
+El pie del importador es una **fila flexible**: la navegación entre fichas y el guardado comparten fila cuando caben de
+verdad (lo mide el navegador, no un ancho fijo) y, si no, bajan a **dos filas en las que cada botón se estira** (sin
+huecos). En el celular, «Guardar (N)» (el nombre accesible sigue siendo «Guardar lote como oculto (N)») y un relleno
+lateral justo: con números de una y dos cifras, «‹ 8 · Ficha 9 · 10 › · Más · Guardar (15)» va en **una fila desde
+360 px**; a 320 px (y con tres cifras en los más estrechos) en dos filas llenas. En tableta (hasta 819 px) también comparten fila con
+«Cerrar» y «Guardar lote como oculto»: se ven la anterior, la actual y la siguiente; las cercanas de más lejos aparecen
+según el ancho interior del pie (±2 desde 860 px, ±3 desde 980 px y ±4 desde 1100 px: en la práctica ±2 en
+ventanas de unos 960–1240 px y ±4 en un portátil de 1366 px; comprobado sin desbordes con números de tres cifras). El pie va pegado al borde inferior respetando el
+área segura (`env(safe-area-inset-bottom)`).
+
+**Avisos.** Un aviso rutinario largo es, en el celular, una **franja de una línea** con **«Ver aviso»** (antes «Ver
+todo», que se confundía con «Todas las fichas»); lo despliega entero y «Plegar aviso» lo recoge. **Sin aviso no hay
+fila de aviso.** Los avisos que piden actuar (datos por corregir, con acciones o de error) se ven **enteros**, y la
+confirmación de cierre («Seguir editando», «Cerrar y conservar», «Descartar») sigue en el pie. Los avisos temporales
+del tablero no cambian.
+
+Medido con la misma prueba (15 fichas, en la ficha 9, aviso «Se crearon 15 publicaciones…»; Chromium, emulación):
+
+| Ventana | Pie con aviso (antes → ahora) | Pie sin aviso (antes → ahora) | Área útil con aviso (antes → ahora) |
+| --- | --- | --- | --- |
+| 320 × 568 | 157 → 153 px | 109 → 105 px | 268 → 272 px (+4) |
+| 360 × 640 | 157 → 105 px | 109 → 57 px | 340 → 392 px (+52, +15 %) |
+| 390 × 844 | 157 → 105 px | 109 → 57 px | 544 → 596 px (+52, +10 %) |
+| 430 × 932 | 157 → 105 px | 109 → 57 px | 632 → 684 px (+52, +8 %) |
+| 768 × 1024 (tableta) | 193 → 141 px | 121 → 69 px | 678 → 730 px (+52, +8 %) |
+| 1366 × 900 (portátil) | 141 → 141 px | 69 → 69 px | 558 → 558 px (sin cambio) |
+
+Sin aviso, el área útil gana lo mismo (+52 px de 360 a 768). A 320 px la navegación y el guardado no caben en una fila:
+siguen en dos filas llenas y la ganancia es solo de 4 px. En el computador el pie ya era compacto y no cambia.
+
+### «Todas las fichas»
+
+En la vista Lote, justo encima de las fichas (no es una barra fija), un selector **«Una ficha» / «Todas las fichas
+(N)»** (`aria-pressed`; en el celular más estrecho, «Todas (N)» con el nombre accesible completo). «Una ficha» es lo de
+siempre. **«Todas las fichas»** muestra el lote como una **lista continua de tarjetas** en el mismo orden: número y
+nombre, miniatura (carga diferida), cantidad de colores y estado («Sin pendientes», «Por revisar», «N errores»,
+«Guardada», «Fuera del guardado», «En Novedades»…). En el celular, tarjetas compactas en una columna; en el computador,
+filas anchas que añaden el nombre y el precio de cada color (hasta cuatro y «y N más») para comparar. Cada tarjeta tiene
+**«Configurar»** / **«Plegar»** (`aria-expanded`, `aria-controls`) y **«Ver sola»**. Desplegada, la tarjeta contiene la
+ficha completa (la misma de «Una ficha»: colores en vertical, «Incluir en el guardado», «Quitar ficha», agrupar,
+decisiones…). Se pueden tener **varias desplegadas** y editarlas a la vez: desplegar o plegar una no toca las demás.
+
+- **Ficha actual.** Sigue habiendo una sola: la última desplegada o en la que se trabaja (el foco dentro de su
+  configuración), marcada con borde y «Ficha actual». «Sugerir colores» → «Solo la ficha actual» y los demás alcances
+  «de la ficha actual» la usan: **ver todas no aplica nada a todas**.
+- **Modo y posición.** Es presentación: el modo, las desplegadas y la posición de cada modo se conservan al repintar,
+  al cambiar de vista y con la cabecera recogida (no se guardan en el borrador). «Una ficha» (en el selector, en el pie
+  o «Ver sola») vuelve a la ficha actual (o a la elegida) y a su lugar de lectura; «Todas» vuelve a donde estaba. Pulsado
+  en el selector, el selector se queda en el mismo sitio de la pantalla.
+- **Pie en «Todas».** Sin anterior/actual/siguiente: solo «Una ficha» y «Guardar» con su recuento.
+- **Errores.** Un error de validación despliega su ficha (sin salir de «Todas») y lleva al campo; las demás muestran
+  «N errores» en su tarjeta. Guardar, validar, el borrador, el respaldo y los ajustes en bloque siguen contando todas las
+  fichas con sus alcances de siempre.
+- **Rendimiento.** Las tarjetas plegadas no montan formularios (solo al desplegar). Escribir repinta la ficha en la que
+  se escribe y, en «Todas», solo las desplegadas (las coincidencias con otras fichas); las plegadas no se reconstruyen.
+  Medido (emulación, portátil): pasar a «Todas» con 200 fichas en 31–66 ms (Chromium), 36 ms (Firefox) y 163 ms (WebKit); desplegar una en 7–19 ms (Chromium), 31 ms (Firefox) y 52 ms (WebKit); volver a «Una ficha», 12–25 ms (Chromium) y 20–44 ms (Firefox, WebKit).
+- Todos los controles nuevos son `type="button"`, solo muestran (también mientras se guarda) y no escriben ni guardan
+  nada por sí mismos.
+
+### Bloqueo de la edición mientras se guarda (correcciones)
+
+Mientras se guarda el lote, **ninguna ficha aparenta admitir una edición que después se descartaría**. Antes, el bloqueo
+solo alcanzaba a lo que existía al pulsar «Guardar»: una ficha montada después (desplegar una tarjeta en «Todas», cambiar
+de modo, «Ver sola» o, **ya desde la base `4be7cb8`**, ir a otra ficha en «Una ficha» desde el pie) aparecía editable y
+lo escrito se perdía en silencio. Ahora hay **un solo criterio** (`aplicarBloqueo` en `importador.js`) que respetan todos
+los caminos de pintado: el pie lo aplica a todo el importador; al reemplazar una ficha o la lista se aplica en el acto, y
+lo que cualquier otro camino (también los módulos) monte o reactive durante el guardado lo recibe antes de poder usarse
+(un `MutationObserver` sobre el importador, que no hace nada fuera del guardado).
+
+- **Disponible**: lo que solo muestra: cerrar (con su confirmación), «Recoger» / «Ampliar» la cabecera, «Ver aviso», el
+  desplazamiento rápido, la navegación entre fichas del pie y «Más fichas», «Una ficha» / «Todas las fichas»,
+  «Configurar» / «Plegar», «Plegar las desplegadas», «Ver sola» y la miniatura de «Sugerir colores» que abre el visor
+  de la foto (`sug-ampliar`, la única acción «sug-*» autorizada; los controles del visor están fuera del importador y
+  no se bloquean). (Las vistas Importar / Revisar / Lote / Novedades
+  siguen bloqueadas mientras se guarda, como antes: abrir «Novedades» cambia el estado del lote.)
+- **Bloqueado**: todo lo que cambia datos, selección, fotos o agrupación (campos, precios, el mensaje, casillas,
+  opciones, duración, fotos, agrupar, quitar…): `disabled` (estado accesible), atenuado y sin cursor de escribir; el menú
+  de categoría con `aria-disabled` y sin abrirse; la zona de fotos no abre el selector de archivos.
+- **Al terminar, fallar o rechazarse** se reactiva **solo lo que bloqueó el guardado** (`data-bloqueo-guardado`). Lo
+  desactivado por su propio motivo (`data-bloqueado`, como la duración sin la migración, o lo que se pinta ya
+  desactivado) sigue igual; antes, cada actualización del pie reactivaba todo lo que no llevara `data-bloqueado`.
+- El guardado no cambia: mismas operaciones, versiones e identificadores; nada se reenvía ni se duplica.
 
 ### Cabecera recogida o ampliada
 
@@ -1939,12 +2051,37 @@ GT_CHAT_REAL=<ruta> SITIO=http://127.0.0.1:8770 npx playwright test tests/etapa2
   título; recogida se conserva al pegar → «Revisar», crear → «Lote» y cambiar de ficha; Tab no pasa por lo oculto; la
   lectura no se mueve; la barra de desplazamiento dentro del área; error del guardado entero; movimiento reducido;
   320, 360, 390, 768 y 1366 px) y pie «‹ 8 · Ficha 9 · 10 ›» (primera, última, una sola ficha, 120 fichas con números
-  de tres cifras; ir a la anterior y volver conserva lo escrito y el lugar; «Guardar lote (N)»; sin escrituras).
-  Lotes ficticios creados pegando publicaciones.
+  de tres cifras a 320, 360, 390, 430, 768 y 1366 px; ir a la anterior y volver conserva lo escrito y el lugar; «Guardar
+  (N)» en el celular; sin escrituras). Lotes ficticios creados pegando publicaciones.
+- **`pie-compacto-todas.spec.js`** (etapa 24): **pie compacto** con el aviso rutinario («Ver aviso» / «Plegar aviso»),
+  con un aviso que pide actuar (entero; el foco va al campo), con la confirmación de cierre y sin aviso (al volver a
+  abrir), a 320, 360, 390, 430, 768 y 1366 px: una fila desde 360 px en el celular, dos filas llenas cuando no cabe,
+  44 px, sin solapes ni desbordes, pegado al borde inferior; guarda las medidas del pie y del área útil
+  (`medidas-pie-chromium.json`). **«Todas las fichas»**: selector y tarjetas (sin formularios hasta desplegar), dos
+  desplegadas con cambios independientes, plegar una sin tocar la otra, el modo y las desplegadas tras cambiar de vista y
+  con la cabecera recogida, la ficha actual (la última desplegada o trabajada), «Una ficha» desde el pie, «Ver todas
+  como tarjetas» desde «Más», «Ver sola» con su lugar de lectura, la posición de cada modo, el borrador al recargar, sin
+  escrituras; un error que despliega su ficha y lleva al campo sin salir de «Todas», «N errores» en las demás, «Sugerir
+  colores» con «Solo la ficha actual» (un color, en ambos modos), ajustes en bloque y «Guardar» con las fichas plegadas
+  (14 de 14, una fuera del guardado); 200 fichas (pasar a «Todas», desplegar y escribir sin reconstruir las demás
+  tarjetas; tiempos en `tiempos-chromium.json`) y una ficha de 13 colores desde un chat ficticio; 120 fichas en
+  «Todas» a 320–1366 px sin desbordes. Emulación de Playwright, no dispositivos físicos.
+- **`bloqueo-guardado.spec.js`** (etapa 24, correcciones): bloqueo de la edición mientras se guarda el lote, con
+  peticiones **retenidas**: guardado detenido en la comprobación inicial de capacidad (`fn_plazo_capacidades`) y con
+  otra ficha guardándose (`fn_admin_guardar_producto`, celular); desplegar una tarjeta pendiente, plegar y volver a
+  desplegar, «Una ficha» / «Todas», «Ver sola», ir a otra ficha con los accesos del pie y con «Más fichas»: cada ficha
+  montada tiene textos, precios, el mensaje, «Incluir en el guardado», opciones, duración y selección de archivos
+  desactivados (con `data-bloqueo-guardado`, atenuados, sin cursor de escribir), la categoría con `aria-disabled` y sin
+  abrirse, y la zona de fotos sin abrir el selector; la presentación (desplegar, «Ver sola», modo, «Recoger», cerrar,
+  desplazamiento rápido) sigue disponible y no escribe. Al terminar se guardan las incluidas una vez cada una (sin
+  reenvíos ni operaciones repetidas) y la que quedó fuera recupera la edición; una edición posterior se conserva al
+  plegar, al cambiar de modo y al recuperar el borrador. Al fallar (la comprobación de la sesión se queda sin red) y al
+  rechazarse una comprobación (el servidor sin la duración: «No se guardó nada») se recupera la edición, pero la
+  duración conserva su **bloqueo propio** (`data-bloqueado`). Emulación de Playwright, no dispositivos físicos.
 - **`lote-ficha-activa.spec.js`**: 15 fichas (una de 13 colores) desde un chat ficticio: una ficha activa con todos sus
   colores y fotos, pie «Ficha N» y «Más fichas», lo escrito y la posición conservados, quitar la activa, errores que
   llevan a su ficha, Guardar lote con todas; el pie en 320, 360, 390, 430, 768 y 1366 px con la activa al principio, en
-  medio y al final: la actual, la anterior y la siguiente que existan (en celular, exactamente esas), botones de
+  medio y al final: la actual, la anterior y la siguiente que existan (en celular y tableta, exactamente esas), botones de
   44 × 44 px, sin solaparse, sin desbordes y con «Guardar lote» a la vista.
 - **`desplazamiento.spec.js`**: ↑/↓, «Ir al inicio» e «Ir al final» en el importador (1366 y 390 px) y el editor: solo se
   mueve la zona (no la página), lo escrito, la selección y el foco se conservan, extremos marcados, teclado y Escape, botones
@@ -1953,7 +2090,7 @@ GT_CHAT_REAL=<ruta> SITIO=http://127.0.0.1:8770 npx playwright test tests/etapa2
   del editor como tarjetas completas.
 - **`sugerir-colores.spec.js`**: fotos SINTÉTICAS (prueban el comportamiento, no la precisión con fotos reales): procedencia
   (mensaje, memoria, análisis local, «Por revisar»), nada del análisis preseleccionado, corrección a mano conservada, dos
-  «NEGRO» independientes, tono opcional sin tocar «Círculo / Foto», nada en el inventario; alcance por fichas elegidas y
+  «NEGRO» independientes, sin «Usar también el tono…» y sin cambiar ningún tono ni «Círculo / Foto», nada en el inventario; alcance por fichas elegidas y
   propuestas conservadas al cambiar de ficha y de vista (390 px); memoria por proveedor y foto exacta, conflicto, exportación,
   lectura fallida; respuesta tardía, concurrencia 2, detener y analizador que falla; en el panel real, al cambiar de
   proveedor en «Novedades», lo buscado con el anterior se ve como tal en el lote, no se aplica, y al buscar de nuevo se
@@ -1965,6 +2102,16 @@ GT_CHAT_REAL=<ruta> SITIO=http://127.0.0.1:8770 npx playwright test tests/etapa2
   retenidos y escritura en curso; alcance «Solo la ficha actual» / «Las fichas que elijas», elegir todas y recuentos.
   Comprobaciones de comportamiento firmes y de texto blandas: contra la entrega anterior, cada prueba falla en el
   defecto. No mide la precisión del analizador.
+- **`visor-colores.spec.js`** (etapa 24): visor de la foto de cada fila de «Sugerir colores» y retirada del tono, con fotos
+  SINTÉTICAS verticales y horizontales: cada miniatura abre su foto (la correcta, completa, con su resolución real);
+  zoom con botones, teclado, rueda, arrastre y doble clic; Escape, «Cerrar» y clic fuera cierran solo el visor (fondo
+  bloqueado, foco devuelto); nombre, casilla y posición conservados; ambos alcances en «Una ficha» y «Todas»; 390, 360,
+  320 px y horizontal (pantalla completa, «Cerrar» y controles a la vista y de 44 px); pellizco simulado con eventos de
+  puntero y doble toque con los toques emulados de Playwright (**no es un dispositivo físico**); sin foto, carga
+  fallida y respuesta tardía de una foto anterior; solo se liberan las URL del visor; perder la sesión cierra el visor;
+  visor disponible durante un guardado retenido con la edición bloqueada (también en lo que se repinta); recuerdos
+  antiguos con tono que solo cambian el nombre. Ninguna escritura ni análisis por usar el visor. Capturas en
+  `CAPTURAS_VISOR`.
 - **Una ficha activa en las pruebas anteriores:** `ficha(page, n)` (ayudas20) es la ficha por su número; `seguirLasVistas`
   la activa desde el pie si no es la activa (y, con un filtro sin número, prueba las fichas del lote). Para contar las
   fichas del lote: `totalFichas(page)` (lee `#imp-fichas[data-total]`); `irAFicha(page, nombre)` usa «Más fichas».

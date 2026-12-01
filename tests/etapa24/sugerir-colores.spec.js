@@ -130,10 +130,11 @@ test('procedencia, revisión y aplicación: mensaje, análisis local y «Por rev
   await expect(asistente(page).locator('#imp-sugerir-aplicar')).toHaveText('Aplicar elegidas (0)');
   if (browserName === 'chromium') { await asistente(page).evaluate((n) => n.scrollIntoView({ block: 'start' })); await page.screenshot({ path: path.join(CAPTURAS, 'sugerir-colores-1366x900.png') }); }
 
-  // Se elige todo, se corrige un nombre y se marca un tono. Mientras tanto, el color 3 se corrige A MANO en la ficha.
+  // Se elige todo y se corrige un nombre. Mientras tanto, el color 3 se corrige A MANO en la ficha.
+  // El asistente ya no ofrece «Usar también el tono…»: aplicar solo cambia nombres.
+  await expect(asistente(page).getByText(/Usar también el tono/)).toHaveCount(0);
   await asistente(page).getByRole('button', { name: 'Elegir todas las sugerencias' }).click();
   await nombre(page, 5).fill('Blanco / azul');
-  await fila(page, 1).getByRole('checkbox', { name: /^Usar también el tono #/ }).check();
   await colorFicha(page, 2).fill('CARBÓN');
   await expect(asistente(page).locator('#imp-sugerir-aplicar')).toHaveText('Aplicar elegidas (5)');
   await asistente(page).locator('#imp-sugerir-aplicar').click();
@@ -145,10 +146,9 @@ test('procedencia, revisión y aplicación: mensaje, análisis local y «Por rev
   for (let i = 0; i < 6; i += 1) nombres.push(await colorFicha(page, i).inputValue());
   expect(nombres).toEqual(['VERDE', 'ROJO', 'CARBÓN', 'NEGRO', '', 'BLANCO / AZUL']);
   await expect(importador(page).locator('.importador-ficha .importador-color')).toHaveCount(6);
-  // El tono solo en el color marcado; «Círculo / Foto» sin cambios.
+  // Ningún tono del círculo cambia (aunque el análisis estimara uno); «Círculo / Foto» sin cambios.
   const color2 = importador(page).locator('.importador-ficha .importador-color').nth(1);
-  await expect(color2.locator('input[id$="-muestra"]')).toHaveValue(/^#[0-9A-F]{6}$/);
-  await expect(importador(page).locator('.importador-ficha .importador-color').nth(3).locator('input[id$="-muestra"]')).toHaveValue('');
+  for (let i = 0; i < 6; i += 1) await expect(importador(page).locator('.importador-ficha .importador-color').nth(i).locator('input[id$="-muestra"]')).toHaveValue('');
   await expect(color2.locator('input[id$="-forma-circulo"]')).toBeChecked();
   // Las filas aplicadas quedan «Confirmado» y no se vuelven a elegir.
   await expect(fila(page, 1).locator('.importador-chip')).toHaveText('Confirmado');
