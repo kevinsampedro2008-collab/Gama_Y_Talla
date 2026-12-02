@@ -123,7 +123,9 @@
     // Etapa 19: On (On Running). Corta: solo se reconoce como primera palabra de la línea (ver buscarMarca).
     "On",
     // Etapa 20.
-    "Hugo Boss"
+    "Hugo Boss",
+    // Etapa 26: marca de calzado que llega en las publicaciones del proveedor («KARL LAGERFELD»).
+    "Karl Lagerfeld"
   ];
 
   const sinTildes = (t) => String(t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "");

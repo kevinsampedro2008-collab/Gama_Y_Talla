@@ -1,9 +1,21 @@
-Imágenes estáticas de la presentación del catálogo (versión de respaldo y de movimiento reducido).
+Respaldos de la presentación del catálogo (assets/js/catalog-intro.js).
 
-Son renders del modelo assets/images/models/af1-model.glb en la pose del cierre, generados con la
-misma escena de assets/js/catalog-intro-escena.js (fondo transparente, WebP con canal alfa):
+Todos salen del modelo assets/images/models/af1-model.glb (original, intacto) con la MISMA escena de
+assets/js/catalog-intro-escena.js (cámara, luces y guion), mediante scripts/generar-video-intro.mjs
+(se ejecuta en local; Netlify solo copia los archivos y les pone un hash de contenido):
 
-  poster-amplio.webp    2520 × 1575  (pantallas horizontales; 1440 × 900 a 1,75×)
-  poster-compacto.webp   585 × 1266  (pantallas verticales; 390 × 844 a 1,5×)
+  presentacion-vertical.mp4   720 × 1440  celular en vertical          (1,03 MB)
+  presentacion-amplia.mp4    1920 × 1080  computador y celular acostado (1,94 MB)
+      Vídeo de respaldo cuando no hay WebGL, el WebGL es por software o la escena 3D falla.
+      Segundos 2,2 a 16,8 del guion (14,6 s), 30 cuadros/s, H.264 High 4.0, yuv420p BT.709,
+      sin pista de audio, índice al principio (se reproduce mientras se descarga).
+      Fondo y luz incluidos; SIN textos (los textos son HTML y siguen el tiempo del vídeo).
 
-Si cambia el modelo o el encuadre del cierre, conviene regenerarlas.
+  poster-amplio.webp    pose del cierre, recortada al contorno y con transparencia (1600 × 884, 83 KB)
+  poster-compacto.webp  ídem, con la perspectiva del formato vertical               (1072 × 588, 34 KB)
+      Imagen estática (movimiento reducido, ahorro de datos, vídeo no disponible) y fondo de
+      «Ver presentación» si el navegador no deja reproducir el vídeo por su cuenta. El CSS las
+      coloca en la zona libre de cada formato (variables --poster-* de catalog-intro.css).
+
+Si cambia el modelo, el guion o los encuadres, hay que regenerarlos:
+  node scripts/generar-video-intro.mjs --ffmpeg <ruta a ffmpeg> --temporal <carpeta fuera del repositorio>

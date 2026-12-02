@@ -2620,3 +2620,169 @@ details.importador-sugerir[open] { display: grid; gap: var(--e-3); }
   .visor-foto-boton, .importador-sugerir-ampliar { transition: none; }
   .visor-foto-boton:active, .importador-sugerir-ampliar:active { transform: none; }
 }
+
+/* =====================================================================
+   Etapa 26 · «Leer una captura» (leer-captura.js)
+   Ventana propia encima del importador: en el celular ocupa la pantalla (barra arriba, acciones abajo, el resto se
+   desplaza); en escritorio, un panel centrado con la foto y los datos lado a lado. El rectángulo del recorte se mueve
+   con tiradores grandes (44 px de zona táctil) o con un control por borde. Nada tapa la vista previa.
+   ===================================================================== */
+.leer-captura {
+  --estado-ok: #1f6b3a;
+  --estado-ok-suave: #e7f3ec;
+  --estado-aviso: #8a5300;
+  --estado-aviso-suave: #fff4e0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: var(--superficie);
+  color: var(--tinta);
+  overflow: hidden;
+}
+.leer-captura[open] { display: grid; grid-template-rows: auto minmax(0, 1fr) auto auto; grid-template-columns: minmax(0, 1fr); }
+.leer-captura::backdrop { background: rgb(20 20 20 / 0.55); }
+.leer-captura-barra {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--e-3);
+  padding: max(var(--e-3), env(safe-area-inset-top)) var(--e-4) var(--e-3);
+  border-bottom: 1px solid var(--linea);
+}
+.leer-captura-textos { flex: 1 1 auto; min-width: 0; }
+.leer-captura-titulo { font-size: 1.125rem; font-weight: 800; line-height: 1.25; }
+.leer-captura-sub { margin-top: 0.125rem; overflow: hidden; font-size: 0.875rem; color: var(--tinta-2); text-overflow: ellipsis; white-space: nowrap; }
+.leer-captura-cerrar { flex: none; }
+.leer-captura-cuerpo { min-height: 0; padding: var(--e-4); overflow-y: auto; overscroll-behavior: contain; }
+.leer-captura-estado { padding: 0 var(--e-4); font-size: 0.875rem; color: var(--tinta-2); }
+.leer-captura-estado:empty { display: none; }
+.leer-captura-pie {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--e-2);
+  padding: var(--e-3) var(--e-4) max(var(--e-3), env(safe-area-inset-bottom));
+  border-top: 1px solid var(--linea);
+  background: var(--superficie);
+}
+.leer-captura-pie [data-captura="usar"] { flex: 1 1 12rem; }
+.leer-captura-seccion { margin-bottom: var(--e-2); font-size: 1rem; font-weight: 700; }
+.leer-captura-seccion:focus { outline: none; }
+.leer-captura-subtitulo { margin: 0 0 var(--e-2); font-size: 0.9375rem; font-weight: 700; }
+.leer-captura-elegir { display: grid; gap: var(--e-3); max-width: 40rem; }
+.leer-captura-elegir-boton { justify-self: start; min-height: 2.75rem; padding: 0 var(--e-5); cursor: pointer; }
+.leer-captura-elegir { position: relative; }
+.leer-captura-archivo:focus-visible + .leer-captura-elegir-boton { outline: 2px solid var(--foco); outline-offset: 2px; }
+.leer-captura-error { padding: var(--e-2) var(--e-3); border-radius: var(--r-control); background: var(--error-suave); }
+.leer-captura-leyendo { display: grid; gap: var(--e-3); max-width: 32rem; }
+.leer-captura-mini { width: auto; max-width: 100%; max-height: 14rem; border-radius: var(--r-control); background: var(--papel); object-fit: contain; justify-self: start; }
+.leer-captura-progreso { width: 100%; height: 0.5rem; accent-color: var(--cobalto); }
+.leer-captura-etapa { font-weight: 600; }
+.leer-captura-aviso { margin-bottom: var(--e-3); padding: var(--e-2) var(--e-3); border-radius: var(--r-control); background: var(--papel); max-width: none; }
+.leer-captura-aviso.es-cambio { background: var(--estado-aviso-suave); color: var(--estado-aviso); }
+.leer-captura-rejilla { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--e-5); }
+
+/* Recorte: la captura completa, contenida en su proporción; fuera del rectángulo, un velo. */
+.leer-captura-foto { display: grid; gap: var(--e-3); min-width: 0; align-content: start; }
+.leer-captura-recorte-estado { padding: var(--e-2) var(--e-3); border-radius: var(--r-control); font-size: 0.875rem; }
+.leer-captura-recorte-estado.es-segura { background: var(--estado-ok-suave); color: var(--estado-ok); }
+.leer-captura-recorte-estado.es-dudosa { background: var(--estado-aviso-suave); color: var(--estado-aviso); }
+.leer-captura-recorte {
+  position: relative;
+  justify-self: center;
+  width: min(100%, calc(52dvh * var(--proporcion)));
+  aspect-ratio: var(--proporcion);
+  overflow: hidden;
+  border-radius: var(--r-control);
+  background: var(--papel-2);
+  touch-action: none;
+  user-select: none;
+}
+.leer-captura-recorte:focus-visible { outline: 2px solid var(--foco); outline-offset: 3px; }
+.leer-captura-imagen { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: fill; pointer-events: none; }
+.leer-captura-marco {
+  position: absolute;
+  box-sizing: border-box;
+  border: 2px solid #fff;
+  outline: 1px solid rgb(0 0 0 / 0.6);
+  box-shadow: 0 0 0 9999px rgb(10 10 10 / 0.5);
+  cursor: move;
+}
+.leer-captura-tirador { position: absolute; width: 2.75rem; height: 2.75rem; margin: -1.375rem 0 0 -1.375rem; }
+.leer-captura-tirador::after {
+  content: "";
+  position: absolute;
+  inset: 50% auto auto 50%;
+  width: 0.875rem;
+  height: 0.875rem;
+  margin: -0.4375rem 0 0 -0.4375rem;
+  border: 2px solid var(--tinta);
+  border-radius: 50%;
+  background: #fff;
+}
+.leer-captura-tirador.es-arriba { top: 0; left: 50%; cursor: ns-resize; }
+.leer-captura-tirador.es-abajo { top: 100%; left: 50%; cursor: ns-resize; }
+.leer-captura-tirador.es-izquierda { top: 50%; left: 0; cursor: ew-resize; }
+.leer-captura-tirador.es-derecha { top: 50%; left: 100%; cursor: ew-resize; }
+.leer-captura-tirador.es-arriba-izquierda { top: 0; left: 0; cursor: nwse-resize; }
+.leer-captura-tirador.es-abajo-derecha { top: 100%; left: 100%; cursor: nwse-resize; }
+.leer-captura-tirador.es-arriba-derecha { top: 0; left: 100%; cursor: nesw-resize; }
+.leer-captura-tirador.es-abajo-izquierda { top: 100%; left: 0; cursor: nesw-resize; }
+.leer-captura-fino { border: 1px solid var(--linea); border-radius: var(--r-control); padding: 0 var(--e-3); }
+.leer-captura-fino > summary { display: flex; align-items: center; min-height: 2.75rem; font-weight: 600; cursor: pointer; }
+.leer-captura-fino[open] { padding-bottom: var(--e-2); }
+.leer-captura-borde { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr) 4.5rem; align-items: center; gap: var(--e-2); min-height: 2.75rem; font-size: 0.875rem; }
+.leer-captura-borde input[type="range"] { width: 100%; min-height: 2.75rem; accent-color: var(--tinta); }
+.leer-captura-borde-valor { font-family: var(--fuente-mono); font-size: 0.8125rem; text-align: right; }
+.leer-captura-previa { display: grid; justify-items: start; gap: var(--e-1); margin: 0; }
+.leer-captura-previa-lienzo { max-width: min(100%, 20rem); height: auto; border-radius: var(--r-control); background: var(--papel-2); }
+.leer-captura-recorte-error { padding: var(--e-2) var(--e-3); border-radius: var(--r-control); background: var(--error-suave); }
+
+/* Datos: una tarjeta por dato, con lo leído y lo que tiene la ficha; la decisión debajo cuando son distintos. */
+.leer-captura-datos { display: grid; gap: var(--e-3); min-width: 0; align-content: start; }
+.leer-captura-campos { display: grid; gap: var(--e-2); }
+.leer-captura-campo { display: grid; gap: var(--e-1); padding: var(--e-3); border: 1px solid var(--linea); border-radius: var(--r-control); }
+.leer-captura-campo.es-conflicto { border-color: var(--estado-aviso); }
+.leer-captura-campo.es-dudoso { background: var(--estado-aviso-suave); }
+.leer-captura-campo-cab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--e-2); }
+.leer-captura-campo-nombre { font-size: 0.875rem; font-weight: 700; }
+.leer-captura .importador-chip { display: inline-flex; padding: 0.125rem 0.5rem; border-radius: 999px; font-size: 0.75rem; font-weight: 700; }
+.leer-captura .importador-chip.es-revisar { background: var(--estado-aviso-suave); color: var(--estado-aviso); }
+.leer-captura-campo.es-dudoso .importador-chip.es-revisar { background: #fff; }
+.leer-captura-valores { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.125rem var(--e-3); margin: 0; font-size: 0.9375rem; }
+.leer-captura-valores dt { color: var(--tinta-2); font-size: 0.8125rem; line-height: 1.6; }
+.leer-captura-valores dd { margin: 0; overflow-wrap: anywhere; }
+.leer-captura-leido { font-weight: 600; }
+.leer-captura-decision { display: grid; gap: var(--e-1); margin: var(--e-1) 0 0; padding: 0; border: 0; }
+.leer-captura-decision .casilla, .leer-captura-condicionado, .leer-captura-sinfoto { min-height: 2.75rem; }
+.leer-captura-estado-campo { font-size: 0.8125rem; }
+.leer-captura-texto-caja textarea { width: 100%; font-family: var(--fuente-mono); font-size: 0.875rem; line-height: 1.5; }
+.leer-captura-nota-ref { padding-left: var(--e-3); border-left: 3px solid var(--cobalto); }
+
+/* El botón dentro de la publicación de la ficha. */
+.importador-captura { display: flex; flex-wrap: wrap; align-items: center; gap: var(--e-1) var(--e-3); }
+.importador-captura .campo-ayuda { flex: 1 1 100%; }
+
+@media (min-width: 900px) {
+  .leer-captura {
+    width: min(68rem, calc(100vw - 3rem));
+    height: min(52rem, calc(100dvh - 3rem));
+    margin: auto;
+    border-radius: 12px;
+    box-shadow: 0 24px 60px rgb(0 0 0 / 0.25);
+  }
+  .leer-captura-rejilla { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); align-items: start; }
+  .leer-captura-recorte { width: min(100%, calc(40dvh * var(--proporcion))); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .leer-captura[open] { animation: leer-captura-entrar 200ms var(--ease-out); }
+}
+@keyframes leer-captura-entrar { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+/* Etapa 26 (corrección): motivo de que «Usar en esta ficha» no esté disponible, junto a la acción (pie fijo). */
+.leer-captura-pie-motivo { flex: 1 1 100%; padding: var(--e-2) var(--e-3); border-radius: var(--r-control); background: var(--error-suave); color: #8e1c1c; font-size: 0.875rem; }
+.leer-captura-pie-arreglos { display: flex; flex: 1 1 100%; flex-wrap: wrap; gap: var(--e-2); }
+.leer-captura-pie [data-captura="usar"]:disabled { background: var(--papel-2); color: var(--tinta-2); cursor: not-allowed; }

@@ -39,6 +39,13 @@
  * Etapa 24
  *  - «Importar chat exportado» (importar-chat.js): una exportación de WhatsApp con sus archivos, con periodo y revisión
  *    de asociaciones. Solo lo elegido pasa al lote; crear y actualizar siguen siendo los caminos de siempre.
+ *
+ * Etapa 26
+ *  - «Leer una captura» (leer-captura.js) en cada publicación de una ficha: texto leído en este navegador (OCR local) y
+ *    recorte de la foto, revisados antes de «Usar en esta ficha». Aquí se aplica al borrador (aplicarCaptura): lo vacío
+ *    se completa, lo distinto se conserva salvo elección expresa, la foto entra por procesarFotos y la captura original
+ *    queda en el borrador local (clase «original») para volver a recortarla. Nada se guarda en Supabase hasta guardar
+ *    el lote, como siempre. La referencia del proveedor leída se guarda en el producto (referencia_proveedor, privada).
  */
 (() => {
   "use strict";
@@ -90,10 +97,22 @@
     ventaAutomatica, guardandoLote: () => guardando, mostrarFicha: (clave) => mostrarFicha(clave), soltarRepintados: () => cancelarProgramadas("fotos-"),
     irAVista: (v, o) => irAVista(v, o)
   }));
+  // Etapa 26: «Leer una captura» (leer-captura.js). Se crea una vez y aplica con aplicarCaptura (de este archivo).
+  let lectorCapturas = null;
+  const capturas = () => lectorCapturas || (lectorCapturas = window.GamaTallaLeerCaptura.crear({
+    lote: () => lote, ambito: () => ambitoActual, colorDe, editable, numero, etiquetaFicha, mayus, formatoPesos, textoPublico,
+    guardandoLote: () => guardando, avisar: (t) => mensaje(t, "aviso"),
+    analizar: (f, t) => texto().analizar(t, { marcas: marcasConocidas(), perfil: perfilDe(f) }),
+    importes: (lineas) => pdf().leerImportes(lineas), limpiarLinea: (t) => texto().limpiarLinea(String(t || "")),
+    mismasTallas: (a, b) => { const x = texto().leerCampoTallas(a); const y = texto().leerCampoTallas(b); return !x.error && !y.error && x.tallas.join(";") === y.tallas.join(";"); },
+    firma: (b) => fotos().firma(b), limitesFotos: () => fotos().LIMITES,
+    aplicar: (f, c, plan) => aplicarCaptura(f, c, plan),
+    alAplicar: (f, c, r) => alAplicarCaptura(f, c, r)
+  }));
   let claves = 0;
   const nuevaClave = (prefijo) => `${prefijo}${++claves}`;
 
-  const NOMBRES_CAMPO = { marca: "marca", modelo: "modelo", publico: "público", precio: "precio del proveedor", tallas: "tallas", color: "color", venta: "precio de venta", colores: "cantidad de colores" };
+  const NOMBRES_CAMPO = { marca: "marca", modelo: "modelo", publico: "público", precio: "precio del proveedor", tallas: "tallas", color: "color", venta: "precio de venta", colores: "cantidad de colores", referencia: "referencia del proveedor" };
   // Valor de «Sin cambiar» en los ajustes por lote (distinto de «Sin indicar» de la guía, que es "").
   const CONSERVAR = "conservar";
 
@@ -151,7 +170,9 @@
       coloresPedidos: "",
       // Etapa 24: duración de la publicación de la zapatilla nueva (sin vencimiento por omisión). Se guarda con ella;
       // el plazo empieza al publicarla, no al guardarla oculta.
-      plazo: { modo: "sin", dias: "" }
+      plazo: { modo: "sin", dias: "" },
+      // Etapa 26: referencia del proveedor (privada; «Ref1495» leída en la foto de una captura o escrita a mano).
+      referencia: ""
     };
   }
   function colorNuevo() {
@@ -176,7 +197,10 @@
       // dónde sale el precio de venta: "" (automático o vacío), "manual" o "sugerido" (adoptado del PDF).
       procedencia: "", pdf: null, origenVenta: "",
       // Etapa 24: mensajes de la exportación de WhatsApp de los que sale y fotos que le faltan (no se publica).
-      chat: null
+      chat: null,
+      // Etapa 26: captura leída con «Leer una captura» (ver aplicarCaptura): original en el borrador local, recorte,
+      // texto reconocido y la foto que salió de ella. No se publica.
+      captura: null
     };
   }
 
@@ -1297,7 +1321,7 @@
       nota.id = `imp-${c.clave}-preparado`;
       mensajeCaja.append(nota);
     }
-    mensajeCaja.append(etiqueta, area, ayudaMensaje);
+    mensajeCaja.append(etiqueta, area, ayudaMensaje, pintarCaptura(f, c));
     // Etapa 20: el texto tal cual se pegó (con encabezado y líneas de multimedia), solo para revisar.
     if (c.original && c.original.trim() !== c.texto.trim()) {
       const original = nodo("details", "importador-original");
@@ -1337,6 +1361,13 @@
         campo({ id: `imp-${f.clave}-modelo`, etiqueta: "Modelo", valor: f.modelo, max: 120, obligatorio: true, mayusculas: true, revisar: f.revisar.has("modelo"), datos: { ficha: f.clave, fcampo: "modelo" } }));
       datos.push(filaModelo, radios({ nombre: `imp-${f.clave}-publico`, id: `imp-${f.clave}-publico`, leyenda: "Público en la tienda", opciones: comun().PUBLICOS, valor: f.publico,
         obligatorio: true, revisar: f.revisar.has("publico"), datos: { ficha: f.clave, fcampo: "publico" } }), pintarCantidadColores(f));
+      // Etapa 26: la referencia del proveedor aparece cuando la ficha tiene una (o una captura leída).
+      if (String(f.referencia || "").trim() || f.colores.some((x) => x.captura)) {
+        const filaRef = nodo("div", "campos-fila");
+        filaRef.append(campo({ id: `imp-${f.clave}-referencia`, etiqueta: "Referencia del proveedor", valor: f.referencia || "", max: 60, revisar: f.revisar.has("referencia"),
+          ayuda: "Para tu control: no se muestra al cliente. Puede repetirse en varias zapatillas.", datos: { ficha: f.clave, fcampo: "referencia" } }));
+        datos.push(filaRef);
+      }
     }
     const filaA = nodo("div", "campos-fila");
     filaA.append(campo({ id: `imp-${c.clave}-color`, etiqueta: "Color", valor: c.color, max: 60, obligatorio: true, mayusculas: true, revisar: c.revisar.has("color"),
@@ -1429,6 +1460,30 @@
     ajustes.push(forma);
     li.append(paso("importador-ajustes-color", `imp-${c.clave}-ajustes-titulo`, "Ajustes adicionales", ...ajustes));
     return li;
+  }
+
+  /* Etapa 26: «Leer una captura» en la publicación: el botón y, si ya se leyó una, su resumen con «Volver a recortar». */
+  function pintarCaptura(f, c) {
+    const caja = nodo("div", "importador-captura");
+    caja.id = `imp-${c.clave}-captura`;
+    if (editable(f)) {
+      const b = boton("Leer una captura", "captura-leer", "boton boton-secundario boton-mini importador-captura-leer", { color: c.clave });
+      b.setAttribute("aria-haspopup", "dialog");
+      b.setAttribute("aria-describedby", `imp-${c.clave}-captura-ayuda`);
+      caja.append(b);
+    }
+    const k = c.captura;
+    const ayuda = nodo("p", "campo-ayuda importador-captura-ayuda", k
+      ? `Captura leída: ${k.nombre || "captura"} (${k.ancho}×${k.alto} px)${k.sinFoto ? ", sin foto" : ""}.${k.blob ? " El original sigue en este navegador para volver a recortarlo." : " No se pudo recuperar el original: para recortar de nuevo, vuelve a elegir la captura."}`
+      : "Elige una captura de la publicación (con su foto): se lee el texto aquí mismo y se propone el recorte de la foto. Revisas todo antes de usarlo.");
+    ayuda.id = `imp-${c.clave}-captura-ayuda`;
+    if (k?.blob && editable(f)) {
+      const r = boton("Volver a recortar", "captura-recortar", "boton boton-texto boton-mini importador-captura-recortar", { color: c.clave });
+      r.setAttribute("aria-haspopup", "dialog");
+      caja.append(r);
+    }
+    caja.append(ayuda);
+    return caja;
   }
 
   /* Etapa 20: «Cantidad de colores» de la ficha. Muestra cuántos tiene y cuántos se piden; los que faltan
@@ -1747,6 +1802,119 @@
       novedades().alCambiarFotos(propietaria, c);
       chat().alCambiarFotos();
     }
+  }
+
+  // ------------------------------------------------------------------ leer una captura (etapa 26)
+  /* Aplica al borrador lo revisado en «Leer una captura». plan = { texto, decisiones { campo: "llenar" | "usar" |
+     "conservar" | "nada" | "condicionado" }, filas { campo: { leido, dudoso, condicion } }, foto (File | null), captura }.
+     - El mensaje: se pone si estaba vacío o si se eligió sustituirlo; después se lee con el lector de siempre
+       (aplicarTexto, que respeta lo escrito a mano).
+     - Cada dato termina con el valor decidido: lo vacío se completa, lo que la captura no trae no se borra, lo distinto se
+       conserva salvo «usar». Conservar un valor frente a un mensaje nuevo lo marca como escrito a mano (no lo pisa una
+       relectura). Lo dudoso del OCR queda «Revisar».
+     - Precio condicionado sin elegir: el del proveedor queda como estaba (vacío y «Revisar») y el de venta no cambia.
+     - Foto: una sola, por procesarFotos; al volver a recortar sustituye a la anterior de la misma captura si aún no se subió.
+     Devuelve { ok, foto, cambios } o { ok: false, mensaje }. No escribe en Supabase. */
+  function aplicarCaptura(f, c, plan) {
+    if (!lote || guardando || !editable(f) || !f.colores.includes(c) || !lote.fichas.includes(f)) return { ok: false, mensaje: "La ficha ya no se puede editar." };
+    const d = plan.decisiones;
+    const principal = f.colores[0] === c;
+    // Lo que había antes, con sus marcas (escrito a mano y «Revisar»), para conservarlo tal cual.
+    const CAMPOS = {
+      marca: { de: f, k: "marca", editado: "marca", revisar: "marca", conjunto: f },
+      modelo: { de: f, k: "modelo", editado: "modelo", revisar: "modelo", conjunto: f },
+      publico: { de: f, k: "publico", editado: "publico", revisar: "publico", conjunto: f },
+      referencia: { de: f, k: "referencia", editado: "referencia", revisar: "referencia", conjunto: f },
+      tallas: { de: c, k: "tallasTexto", editado: "tallas", revisar: "tallas", conjunto: c },
+      proveedor: { de: c, k: "proveedor", editado: "proveedor", revisar: "precio", conjunto: c },
+      color: { de: c, k: "color", editado: "color", revisar: "color", conjunto: c }
+    };
+    const usados = Object.keys(CAMPOS).filter((k) => principal || !["marca", "modelo", "publico", "referencia"].includes(k));
+    const antes = Object.fromEntries(usados.map((k) => { const x = CAMPOS[k]; return [k, { valor: x.de[x.k] ?? "", editado: x.conjunto.editados.has(x.editado), revisar: x.conjunto.revisar.has(x.revisar) }]; }));
+    const restaurar = (k) => {
+      const x = CAMPOS[k]; const a = antes[k];
+      x.de[x.k] = a.valor;
+      if (a.editado) x.conjunto.editados.add(x.editado); else x.conjunto.editados.delete(x.editado);
+      if (a.revisar) x.conjunto.revisar.add(x.revisar); else x.conjunto.revisar.delete(x.revisar);
+    };
+    const ponerMensaje = d.mensaje === "llenar" || d.mensaje === "usar";
+    const ventaAntes = { venta: c.venta, revisar: c.revisar.has("venta") };
+    cancelarProgramadas(`texto-${c.clave}`);
+    if (ponerMensaje) {
+      c.texto = plan.texto;
+      aplicarTexto(f, c);
+    }
+    const valorLeido = (k) => String(plan.filas[k]?.leido ?? "");
+    const cambios = [];
+    for (const k of usados) {
+      const x = CAMPOS[k];
+      const decision = d[k] || "nada";
+      if (decision === "llenar" || decision === "usar") {
+        x.de[x.k] = valorLeido(k);
+        // Elegir lo leído frente a un valor distinto, o sin cambiar el mensaje, es una decisión expresa (como escribirlo).
+        if (decision === "usar" || !ponerMensaje || k === "referencia") x.conjunto.editados.add(x.editado);
+        if (plan.filas[k]?.dudoso) x.conjunto.revisar.add(x.revisar); else if (decision === "usar") x.conjunto.revisar.delete(x.revisar);
+        cambios.push(k);
+      } else if (decision === "condicionado") {
+        // Precio con condición sin elegir: no se toma como el del proveedor (etapas 21 y 24).
+        restaurar(k);
+        if (!String(c.proveedor).trim()) {
+          c.revisar.add("precio");
+          c.notas = [...(c.notas || []).filter((t) => !t.startsWith("El único precio de la captura")),
+            `El único precio de la captura, ${formatoPesos(Number(plan.filas.proveedor.leido))}, es condicionado (${plan.filas.proveedor.condicion}): escríbelo si es el del proveedor.`];
+        }
+      } else if (String(antes[k].valor).trim() || !ponerMensaje) {
+        restaurar(k);
+        // Conservado frente a un mensaje nuevo: queda como escrito a mano para que la relectura del mensaje no lo cambie.
+        if (ponerMensaje && String(antes[k].valor).trim()) x.conjunto.editados.add(x.editado);
+      }
+      // Vacío antes y sin dato leído: queda lo que dejó el lector (vacío, con su «Revisar» si lo puso).
+    }
+    // El precio de venta solo sigue un ajuste aplicado antes expresamente (ventaAutomatica); nunca copia el del proveedor.
+    // Si el del proveedor quedó como estaba, el de venta también (la relectura del mensaje no lo cambia por su cuenta).
+    if (String(c.proveedor ?? "") === String(antes.proveedor.valor ?? "")) {
+      c.venta = ventaAntes.venta;
+      if (ventaAntes.revisar) c.revisar.add("venta"); else c.revisar.delete("venta");
+    } else if (!c.ventaManual) ventaAutomatica(c);
+    if (principal) aplicarRegla(f);
+    // La foto: una sola por lectura (y la de un recorte anterior de la misma captura se sustituye si aún no se subió).
+    // La misma captura (mismo archivo o misma huella SHA-256): se sustituye su foto; otra captura añade la suya.
+    const k = plan.captura;
+    const misma = Boolean(c.captura && (c.captura.blob === k.blob || (k.huella && c.captura.huella === k.huella)));
+    let foto = null;
+    if (plan.foto) foto = fotoDeCaptura(f, c, plan.foto, misma ? c.captura.fotoRef : null);
+    c.captura = {
+      ref: misma && c.captura.ref ? c.captura.ref : uuid(),
+      blob: k.blob, nombre: k.nombre, tipo: k.tipo, ancho: k.ancho, alto: k.alto, huella: k.huella || "", recorte: k.recorte, propuesta: k.propuesta,
+      segura: k.segura, motivos: k.motivos, texto: k.texto, referencia: k.referencia, referenciaSegura: k.referenciaSegura,
+      sinFoto: !foto, fotoRef: foto ? foto.ref : (misma ? c.captura.fotoRef || null : null), leida: new Date().toISOString()
+    };
+    f.pendiente = null;
+    if (foto) procesarFotos(f, c, [foto]);
+    return { ok: true, foto: Boolean(foto), cambios };
+  }
+  // Añade (o sustituye) la foto recortada de una captura. null si el color ya no tiene sitio.
+  function fotoDeCaptura(f, c, archivo, anterior) {
+    const i = anterior ? c.fotos.findIndex((x) => x.ref === anterior && !["subida", "subiendo"].includes(x.estado)) : -1;
+    if (i < 0 && c.fotos.length >= fotos().LIMITES.fotosPorColor) return null;
+    const item = { clave: nuevaClave("p"), ref: uuid(), estado: "procesando", archivo, nombre: archivo.name || "" };
+    if (i >= 0) {
+      const [vieja] = c.fotos.splice(i, 1, item);
+      vieja.quitada = true;
+      if (String(vieja.vistaPrevia || "").startsWith("blob:")) URL.revokeObjectURL(vieja.vistaPrevia);
+      limpiarSubidas(f, [vieja]);
+    } else c.fotos.push(item);
+    return item;
+  }
+  function alAplicarCaptura(f, c, r) {
+    repintarFicha(f);
+    repintarOtras(f);
+    novedades().alCambiarFotos(f, c);
+    chat().alCambiarFotos();
+    guardarBorrador();
+    const partes = [r.cambios.length ? "Datos de la captura aplicados a la ficha" : "No cambió ningún dato de la ficha", r.foto ? "la foto recortada se está preparando" : "sin foto nueva"];
+    mensaje(`${partes.join("; ")}. Revisa lo marcado «Revisar» antes de guardar el lote.`, "ok");
+    document.getElementById(`imp-${c.clave}-titulo`)?.focus({ preventScroll: false });
   }
 
   // ------------------------------------------------------------------ asignar fotos por lote (etapa 19)
@@ -2557,7 +2725,7 @@
   function datosFicha(f) {
     return {
       id: f.id, codigo_interno: "", publico: f.publico, nombre: mayus(f.modelo.trim()), marca: mayus(f.marca.trim()), categoria: mayus(f.categoria.trim()),
-      referencia_proveedor: null, descripcion: null, segmento: f.segmento || null, destacado: false, nuevo_ingreso: false, orden: 0,
+      referencia_proveedor: String(f.referencia || "").trim().slice(0, 60) || null, descripcion: null, segmento: f.segmento || null, destacado: false, nuevo_ingreso: false, orden: 0,
       ...(plazoServidor === true && P().valorDe(f.plazo).valor ? { dias_publicacion: P().valorDe(f.plazo).valor } : {}),
       variantes: f.colores.map((c, i) => {
         const variante = {
@@ -2605,6 +2773,7 @@
        «guardando» y no hace nada. */
     guardando = true;
     pintarPie();
+    lectorCapturas?.refrescar(); // etapa 26: «Usar en esta ficha» espera al guardado
     const resumen = { guardadas: 0, fallidas: 0, sinConfirmar: 0, sinRespaldo: 0, sinIntentar: 0, alDia: true };
     try {
       if (formaMuestra === null) formaMuestra = await comun().capacidadForma();
@@ -2669,6 +2838,7 @@
     } finally {
       guardando = false;
       aplicarBloqueo($("#importador")); // etapa 24 (correcciones): recupera lo bloqueado por el guardado, también sin lote
+      lectorCapturas?.refrescar();
       if (lote) {
         // Una ficha guardada deja de ser editable y de recibir ajustes: si estaba elegida, se dice.
         const salen = lote.destinos ? lote.fichas.filter((f) => !editable(f) && lote.destinos.has(f.clave)) : [];
@@ -3148,7 +3318,7 @@
       opcionEntrada({ id: "imp-pegado-abrir", texto: "Pegar varias publicaciones", accion: "pegado-abrir", nombreIcono: "pegar", abierta: Boolean(lote.pegado), descripcion: "Copia varios mensajes del chat y revisa cómo se separan." }));
     const otras = nodo("div", "importador-opciones-secundarias");
     otras.append(
-      opcionEntrada({ texto: "Escribir una ficha a mano", accion: "ficha-manual", nombreIcono: "mano", clase: "es-secundaria", descripcion: "Pega o escribe una sola publicación en su ficha." }),
+      opcionEntrada({ texto: "Escribir una ficha a mano", accion: "ficha-manual", nombreIcono: "mano", clase: "es-secundaria", descripcion: "Pega o escribe una sola publicación en su ficha, o léela desde una captura." }),
       ...(almacenOk && ambitoActual ? [opcionEntrada({ texto: "Continuar un borrador", accion: "borradores-ver", nombreIcono: "borrador", clase: "es-secundaria", descripcion: "Lotes guardados en este navegador." })] : []),
       // Etapa 23: comparar con el catálogo lo que se pegó o se leyó.
       opcionEntrada({ id: "imp-nov-abrir", texto: "Comparar con mi inventario", accion: "nov-abrir", nombreIcono: "comparar", abierta: novedades().abierto(), clase: "es-secundaria", descripcion: "Novedades y diferencias con lo que ya está en el catálogo." }));
@@ -4899,8 +5069,8 @@
      elegido a mano en la ficha (marca, categoría, público, guía, cantidad de colores…) o en un color
      (nombre, precios, tallas, tono, forma, fotos), o un color preparado. */
   const colorConContenido = (c) => Boolean(c.texto.trim() || c.fotos.length || c.color.trim() || String(c.proveedor).trim() || String(c.venta).trim()
-    || c.tallasTexto.trim() || String(c.muestra).trim() || c.forma !== "circulo" || c.editados.size || c.preparado);
-  const conContenido = (f) => Boolean(f.modelo.trim() || f.marca.trim() || f.categoria.trim() || f.segmento || f.editados.size
+    || c.tallasTexto.trim() || String(c.muestra).trim() || c.forma !== "circulo" || c.editados.size || c.preparado || Boolean(c.captura));
+  const conContenido = (f) => Boolean(f.modelo.trim() || f.marca.trim() || f.categoria.trim() || f.segmento || f.editados.size || String(f.referencia || "").trim()
     || String(f.coloresPedidos ?? "").trim() || f.colores.length > 1 || f.colores.some(colorConContenido));
   // Ajustes del lote elegidos (aunque aún no haya fichas con datos): también son trabajo que recuperar.
   const ajustesDe = (l) => Boolean(String(l.margen).trim() || String(l.categoria).trim() || l.segmento !== CONSERVAR || l.publico !== CONSERVAR
@@ -4940,6 +5110,11 @@
       for (const c of f.colores) for (const x of c.fotos) considerar(x);
     }
     for (const it of l.reparto?.items || []) considerar(it);
+    // Etapa 26: la captura original de «Leer una captura» (para volver a recortarla). Nunca se sube a Supabase.
+    for (const f of l.fichas) {
+      if (f.estado === "guardada" && !todas) continue;
+      for (const c of f.colores) if (c.captura?.ref && c.captura.blob && !lista.some((y) => y.ref === c.captura.ref)) lista.push({ ref: c.captura.ref, clase: "original", blob: c.captura.blob, nombre: c.captura.nombre || "captura" });
+    }
     // Etapa 23: fotos de actualizaciones sin terminar.
     lista.push(...novedades().fotosPendientes(l).filter((x) => !lista.some((y) => y.ref === x.ref)));
     // Etapa 21: fotos de las tarjetas del catálogo PDF (una por huella), mientras la importación siga abierta.
@@ -5085,6 +5260,10 @@
         c.recordar = window.GamaTallaInventario.ID_PROVEEDOR.test(String(c.recordar || "")) ? c.recordar : "";
         if (c.pdf && (!c.pdf.entrega || typeof c.pdf.entrega !== "object")) c.pdf.entrega = null;
       }
+      // Etapa 26: referencia del proveedor (los borradores anteriores no la tienen).
+      if (typeof f.referencia !== "string") f.referencia = "";
+      exigir(f.referencia.length <= 60, "Una ficha tiene una referencia no válida.");
+      for (const c of f.colores) c.captura = capturaValida(c.captura, UUID);
       if (f.aplicadaA && !UUID.test(String(f.aplicadaA.producto))) f.aplicadaA = null;
       if (typeof f.memoria !== "string") f.memoria = "";
     }
@@ -5141,6 +5320,22 @@
     }
   }
 
+  // Etapa 26: la captura leída de un color, con forma conocida (sin su archivo: ese se recupera aparte). null si no sirve.
+  function capturaValida(k, UUID) {
+    if (!k || typeof k !== "object" || Array.isArray(k) || !UUID.test(String(k.ref))) return null;
+    const entero = (v) => Number.isInteger(v) && v >= 0 && v <= 100000;
+    const rect = (r) => r && typeof r === "object" && ["x", "y", "ancho", "alto"].every((n) => entero(r[n])) ? { x: r.x, y: r.y, ancho: r.ancho, alto: r.alto } : null;
+    if (!entero(k.ancho) || !entero(k.alto) || !rect(k.recorte)) return null;
+    const corto = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+    return {
+      ref: k.ref, nombre: corto(k.nombre, 200), tipo: ["png", "jpeg", "webp"].includes(k.tipo) ? k.tipo : "", ancho: k.ancho, alto: k.alto,
+      huella: /^[0-9a-f]{64}$/.test(String(k.huella)) ? k.huella : "",
+      recorte: rect(k.recorte), propuesta: rect(k.propuesta) || rect(k.recorte), segura: k.segura === true,
+      motivos: Array.isArray(k.motivos) ? k.motivos.filter((t) => typeof t === "string").slice(0, 6).map((t) => t.slice(0, 200)) : [],
+      texto: corto(k.texto, 4000), referencia: corto(k.referencia, 60), referenciaSegura: k.referenciaSegura === true, sinFoto: k.sinFoto === true,
+      fotoRef: UUID.test(String(k.fotoRef)) ? k.fotoRef : null, leida: corto(k.leida, 40), blob: null
+    };
+  }
   function restaurarFoto(x, fotosGuardadas, guardada) {
     const g = x.ref ? fotosGuardadas.get(x.ref) : null;
     // «Subiendo» al recargar: no se sabe si llegó. Vuelve a «lista» con su mismo nombre de archivo: al
@@ -5197,6 +5392,8 @@
       for (const c of f.colores) {
         vistas(c.clave);
         for (const x of c.fotos) { vistas(x.clave); restaurarFoto(x, fotosGuardadas, f.estado === "guardada"); }
+        // Etapa 26: la captura original (si sigue en el borrador); sin ella, se avisa en la ficha y los datos siguen.
+        if (c.captura) { const g = fotosGuardadas.get(c.captura.ref); c.captura.blob = g?.blob && f.estado !== "guardada" ? g.blob : null; }
       }
     }
     // Etapa 21: fotos de las tarjetas del catálogo PDF.
@@ -5943,6 +6140,12 @@
       case "orden-incluir": incluirAlFinal(b.dataset.item); break;
       case "reparto-quitar": quitarDelReparto(b.dataset.item); break;
       case "abrir-editor": window.GamaTallaEditor?.abrir(b.dataset.producto, b); break;
+      // Etapa 26: «Leer una captura» y «Volver a recortar» (abren su ventana; nada cambia hasta «Usar en esta ficha»).
+      case "captura-leer": case "captura-recortar": {
+        const ref = colorDe(b.dataset.color);
+        if (ref && editable(ref.ficha)) capturas().abrir(ref.ficha, ref.color, b, { modo: accion === "captura-recortar" ? "recortar" : "nueva" });
+        break;
+      }
       case "comprobar": if (f) comprobar(f); break;
       case "ficha-reintentar": if (f && editable(f)) guardarLote(f); break;
       case "foto-principal": case "foto-quitar": {
@@ -6071,7 +6274,7 @@
       }
       f[k] = n.type === "checkbox" ? n.checked : n.value;
       f.pendiente = null;
-      if (["marca", "modelo", "publico"].includes(k)) { f.editados.add(k); f.revisar.delete(k); }
+      if (["marca", "modelo", "publico", "referencia"].includes(k)) { f.editados.add(k); f.revisar.delete(k); }
       if (k === "categoria") {
         f.editados.add("categoria");
         f.origenCategoria = "";
@@ -6239,7 +6442,7 @@
   let abriendo = false;
   async function abrir(disparador = null) {
     const dialogo = $("#importador");
-    if (!dialogo || !comun() || !texto() || !fotos() || !separador() || !almacen() || !window.GamaTallaInventario || !window.GamaTallaNovedades || !window.GamaTallaImportarChat || !window.GamaTallaSugerirColores || !window.GamaTallaExportacion || !window.GamaTallaZip) {
+    if (!dialogo || !comun() || !texto() || !fotos() || !separador() || !almacen() || !window.GamaTallaInventario || !window.GamaTallaNovedades || !window.GamaTallaImportarChat || !window.GamaTallaSugerirColores || !window.GamaTallaExportacion || !window.GamaTallaZip || !window.GamaTallaLeerCaptura) {
       panel()?.anunciar({ titulo: "El importador no se pudo cargar", texto: "Recarga la página.", tipo: "aviso" });
       return;
     }
@@ -6433,6 +6636,8 @@
     if (lote && persistencia.estado !== "desconectado") guardarBorrador();
     // El visor de fotos (encima del importador) se cierra con él: también al cerrar sesión o perder el acceso.
     window.GamaTallaVisorFoto?.cerrar({ devolverFoco: false });
+    // Etapa 26: también «Leer una captura» (sin aplicar nada; su lectura en curso se detiene).
+    lectorCapturas?.cerrar({ silencio: true });
     if (dialogo?.open) { dialogo.close(); comun().liberarFondo(); }
     $("#importador-cuerpo")?.replaceChildren();
     const destino = origen?.isConnected ? origen : $("#boton-importar");
@@ -6508,6 +6713,7 @@
      el mismo usuario y proyecto se recupera. Sin almacenamiento local se conserva en memoria como antes
      (y abrir() lo descarta si entra otro usuario). */
   function alPerderAcceso() {
+    lectorCapturas?.cerrar({ silencio: true });
     if ($("#importador")?.open) cerrar();
     vistaBorradores = false;
     importacion = null;

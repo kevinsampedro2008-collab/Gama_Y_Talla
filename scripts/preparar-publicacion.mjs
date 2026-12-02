@@ -15,13 +15,15 @@
  *      las pruebas, los respaldos, las migraciones, los .env y las configuraciones locales.
  *   3. Genera dist/config.js y dist/admin/config.js con los objetos que ya usan la tienda y el panel
  *      (en producción: sin catálogo de demostración, sin «?datos-prueba»).
- *   4. Da nombres con HASH DE CONTENIDO a los tres .glb optimizados de la intro y a los dos pósteres
- *      WebP, y actualiza la referencia en assets/js/catalog-intro.js. Mismos bytes → misma URL;
- *      bytes distintos → URL nueva.
+ *   4. Da nombres con HASH DE CONTENIDO a los tres .glb optimizados de la intro, a los dos pósteres
+ *      WebP y a los dos vídeos MP4 de respaldo, y actualiza la referencia en assets/js/catalog-intro.js.
+ *      Mismos bytes → misma URL; bytes distintos → URL nueva. Los vídeos ya vienen generados
+ *      (scripts/generar-video-intro.mjs, en local): aquí solo se copian; no se renderiza ni se usa FFmpeg.
  *   5. Genera dist/_headers: «immutable» de un año SOLO para esos archivos versionados, revalidación
  *      del HTML y «no-store» para los config.js generados; y dist/_redirects (/admin → /admin/).
  *   6. Verifica el paquete: toda ruta assets/… que cargan el HTML, el CSS y el JS existe (salvo las
- *      de ejemplo, que en producción no se piden) y cada archivo versionado de _headers existe.
+ *      de ejemplo, que en producción no se piden), cada archivo versionado de _headers existe y los
+ *      vídeos son MP4 con el índice al principio (reproducción progresiva) y sin pista de audio.
  *
  * Sin dependencias: solo Node.
  */
@@ -47,6 +49,8 @@ const ARCHIVOS = [
   'assets/images/pagos/nequi-icono.png', 'assets/images/pagos/bancolombia-icono.svg',
   // Fotos de la portada (las tres que usa index.html y la de la vista previa al compartir).
   'assets/images/productos/editadas/zapatilla_48.webp', 'assets/images/productos/editadas/zapatilla_24.webp', 'assets/images/productos/editadas/zapatilla_11.webp',
+  // Etapa 26: guías de tallas del proveedor (Hombre y Dama), dentro de la guía de tallas; se piden al abrirla.
+  'assets/images/guias/proveedor-hombre.webp', 'assets/images/guias/proveedor-dama.webp',
   'admin/index.html', 'admin/admin.css', 'admin/admin.js', 'admin/editor.js', 'admin/fotos.js',
   // Etapa 18: lectura de las publicaciones del proveedor e importador por lotes.
   'admin/texto-proveedor.js', 'admin/importador.js',
@@ -59,18 +63,25 @@ const ARCHIVOS = [
   // Etapa 24: exportación de WhatsApp (ZIP, carpeta o TXT con sus archivos). Sin dependencias.
   'admin/leer-zip.js', 'admin/exportacion-chat.js', 'admin/importar-chat.js', 'admin/plazo.js',
   // Etapa 24: desplazamiento rápido de las ventanas largas y «Sugerir colores» del lote.
-  'admin/desplazamiento.js', 'admin/sugerir-colores.js', 'admin/visor-foto.js'
+  'admin/desplazamiento.js', 'admin/sugerir-colores.js', 'admin/visor-foto.js',
+  // Etapa 26: «Leer una captura» (OCR en el navegador con Tesseract.js, que se carga solo al usarla).
+  'admin/leer-captura.js'
 ];
 // Carpetas completas: el SDK del panel y three.js (con Draco), que la escena importa por import map.
 // Etapa 21: PDF.js fijado (pdf.min.mjs, su worker, licencia y nota de origen).
-const CARPETAS = ['admin/vendor/supabase-js-2.118.0', 'admin/vendor/pdfjs-dist-6.4.299', 'assets/vendor/three-0.165.0'];
+// Etapa 26: Tesseract.js fijado (librería y trabajador, núcleo WebAssembly solo LSTM y el modelo español), con sus
+// licencias y nota de origen: nada se descarga de un CDN.
+const CARPETAS = ['admin/vendor/supabase-js-2.118.0', 'admin/vendor/pdfjs-dist-6.4.299', 'assets/vendor/three-0.165.0',
+  'admin/vendor/tesseract.js-7.0.0', 'admin/vendor/tesseract.js-core-7.0.0', 'admin/vendor/tessdata-spa-4.0.0_best_int'];
 // Recursos versionados por contenido: [origen, plantilla del destino con {h}, referencia a reescribir].
 const VERSIONADOS = [
   ['assets/images/models/optimized/af1-model-high.glb', 'assets/images/models/optimized/af1-model-high.{h}.glb'],
   ['assets/images/models/optimized/af1-model-medium.glb', 'assets/images/models/optimized/af1-model-medium.{h}.glb'],
   ['assets/images/models/optimized/af1-model-low.glb', 'assets/images/models/optimized/af1-model-low.{h}.glb'],
   ['assets/images/intro/poster-amplio.webp', 'assets/images/intro/poster-amplio.{h}.webp'],
-  ['assets/images/intro/poster-compacto.webp', 'assets/images/intro/poster-compacto.{h}.webp']
+  ['assets/images/intro/poster-compacto.webp', 'assets/images/intro/poster-compacto.{h}.webp'],
+  ['assets/images/intro/presentacion-amplia.mp4', 'assets/images/intro/presentacion-amplia.{h}.mp4'],
+  ['assets/images/intro/presentacion-vertical.mp4', 'assets/images/intro/presentacion-vertical.{h}.mp4']
 ];
 const DONDE_SE_REFERENCIAN = 'assets/js/catalog-intro.js';
 // Rutas que el código nombra pero que en producción NO se piden: ejemplos y depuración.
@@ -198,7 +209,7 @@ export function construir({ raiz = RAIZ_REPO, salida, env = process.env } = {}) 
 // archivos versionados de _headers existen y son los únicos «immutable».
 export function verificarPaquete(destino, versionados) {
   const problemas = [];
-  const fuentes = ['index.html', 'styles.css', 'app.js', 'assets/js/catalog-intro.js', 'assets/js/catalog-intro-escena.js', 'assets/css/catalog-intro.css', 'admin/index.html', 'admin/admin.js', 'admin/editor.js', 'admin/fotos.js', 'admin/admin.css', 'admin/texto-proveedor.js', 'admin/importador.js', 'admin/separar-publicaciones.js', 'admin/borradores.js', 'admin/categorias.js', 'admin/catalogo-pdf.js', 'admin/inventario.js', 'admin/novedades.js', 'admin/leer-zip.js', 'admin/exportacion-chat.js', 'admin/importar-chat.js', 'admin/plazo.js', 'admin/desplazamiento.js', 'admin/sugerir-colores.js', 'admin/visor-foto.js']
+  const fuentes = ['index.html', 'styles.css', 'app.js', 'assets/js/catalog-intro.js', 'assets/js/catalog-intro-escena.js', 'assets/css/catalog-intro.css', 'admin/index.html', 'admin/admin.js', 'admin/editor.js', 'admin/fotos.js', 'admin/admin.css', 'admin/texto-proveedor.js', 'admin/importador.js', 'admin/separar-publicaciones.js', 'admin/borradores.js', 'admin/categorias.js', 'admin/catalogo-pdf.js', 'admin/inventario.js', 'admin/novedades.js', 'admin/leer-zip.js', 'admin/exportacion-chat.js', 'admin/importar-chat.js', 'admin/plazo.js', 'admin/desplazamiento.js', 'admin/sugerir-colores.js', 'admin/visor-foto.js', 'admin/leer-captura.js']
     .filter((f) => fs.existsSync(path.join(destino, f)));
   // Etapa 21: catalogo-pdf.js carga PDF.js por import() desde su carpeta de vendor: debe estar en el paquete.
   const lectorPdf = path.join(destino, 'admin/catalogo-pdf.js');
@@ -207,6 +218,16 @@ export function verificarPaquete(destino, versionados) {
     for (const f of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
       if (!version || !fs.existsSync(path.join(destino, `admin/vendor/pdfjs-dist-${version}/${f}`))) problemas.push(`admin/catalogo-pdf.js carga vendor/pdfjs-dist-${version}/${f} y no está en el paquete.`);
     }
+  }
+  // Etapa 26: leer-captura.js carga Tesseract.js, su trabajador, el núcleo y el idioma desde vendor (RUTAS): deben estar.
+  const lectorCapturas = path.join(destino, 'admin/leer-captura.js');
+  if (fs.existsSync(lectorCapturas)) {
+    const codigo = fs.readFileSync(lectorCapturas, 'utf8');
+    const ruta = (k) => new RegExp(`${k}: "([^"]+)"`).exec(codigo)?.[1];
+    const necesarios = [ruta('libreria'), ruta('trabajador'),
+      ...['tesseract-core-lstm.wasm.js', 'tesseract-core-simd-lstm.wasm.js', 'tesseract-core-relaxedsimd-lstm.wasm.js'].map((f) => ruta('nucleo') && `${ruta('nucleo')}${f}`),
+      ruta('idiomas') && `${ruta('idiomas')}/spa.traineddata.gz`];
+    for (const f of necesarios) if (!f || !fs.existsSync(path.join(destino, 'admin', f))) problemas.push(`admin/leer-captura.js carga ${f || 'una ruta sin declarar'} y no está en el paquete.`);
   }
   // 18: todo <script src> y <link href> local de las dos páginas existe en el paquete (un archivo
   // nuevo que se olvida en la lista de copia rompería el panel sin que nada más lo detecte).
@@ -222,7 +243,7 @@ export function verificarPaquete(destino, versionados) {
   const vistas = new Set();
   for (const f of fuentes) {
     const texto = fs.readFileSync(path.join(destino, f), 'utf8');
-    for (const m of texto.matchAll(/assets\/[A-Za-z0-9_./-]+\.(?:svg|webp|png|jpe?g|glb|js|css|json)/g)) vistas.add(m[0]);
+    for (const m of texto.matchAll(/assets\/[A-Za-z0-9_./-]+\.(?:svg|webp|png|jpe?g|glb|mp4|js|css|json)/g)) vistas.add(m[0]);
   }
   // Las rutas de modelos se componen en el JS con RUTA_MODELOS: se comprueban aparte.
   const modelos = fs.readFileSync(path.join(destino, 'assets/js/catalog-intro.js'), 'utf8').matchAll(/"((?:optimized\/)?af1-model[A-Za-z0-9.-]*\.glb)"/g);
@@ -233,12 +254,40 @@ export function verificarPaquete(destino, versionados) {
   const cabeceras = fs.readFileSync(path.join(destino, '_headers'), 'utf8').split('\n');
   const inmutables = cabeceras.map((l, i) => (cabeceras[i + 1]?.includes('immutable') && l.startsWith('/') ? l.slice(1) : null)).filter(Boolean);
   for (const r of inmutables) if (!fs.existsSync(path.join(destino, r))) problemas.push(`_headers marca como inmutable ${r} y no existe.`);
+  // Vídeos: MP4 reproducible mientras se descarga («moov» antes de «mdat») y sin pista de audio.
+  for (const x of versionados.filter((v) => v.ruta.endsWith('.mp4'))) {
+    const problema = revisarMp4(fs.readFileSync(path.join(destino, x.ruta)));
+    if (problema) problemas.push(`${x.ruta}: ${problema}`);
+  }
   const esperados = versionados.map((x) => x.ruta).sort();
   if (JSON.stringify([...inmutables].sort()) !== JSON.stringify(esperados)) problemas.push('Los archivos «immutable» de _headers no coinciden con los versionados.');
   for (const prohibido of ['data/productos.json', 'data/pruebas', 'config.ejemplo.js', 'admin/config.ejemplo.js', 'tests', 'respaldo', 'supabase', '.env', 'scripts', 'node_modules']) {
     if (fs.existsSync(path.join(destino, prohibido))) problemas.push(`El paquete incluye ${prohibido}, que no debe publicarse.`);
   }
   return problemas;
+}
+
+// Lectura mínima de las cajas de un MP4: «ftyp» primero, «moov» antes de «mdat» y ninguna pista de sonido.
+export function revisarMp4(bytes) {
+  const cajas = [];
+  for (let i = 0; i + 8 <= bytes.length;) {
+    let tam = bytes.readUInt32BE(i);
+    const tipo = bytes.toString('latin1', i + 4, i + 8);
+    if (tam === 1) tam = Number(bytes.readBigUInt64BE(i + 8));
+    else if (tam === 0) tam = bytes.length - i;
+    if (tam < 8) return 'estructura MP4 no válida';
+    cajas.push({ tipo, i, tam });
+    i += tam;
+  }
+  const orden = cajas.map((c) => c.tipo);
+  if (orden[0] !== 'ftyp') return 'no empieza por «ftyp» (no es un MP4)';
+  if (!orden.includes('moov') || !orden.includes('mdat')) return 'faltan «moov» o «mdat»';
+  if (orden.indexOf('moov') > orden.indexOf('mdat')) return 'el índice («moov») va al final: no se reproduce mientras se descarga (usa -movflags +faststart)';
+  const moov = cajas.find((c) => c.tipo === 'moov');
+  const contenido = bytes.subarray(moov.i, moov.i + moov.tam);
+  if (contenido.includes(Buffer.from('soun'))) return 'tiene pista de audio (el vídeo debe ser silencioso)';
+  if (!contenido.includes(Buffer.from('avc1'))) return 'no es H.264 (avc1)';
+  return null;
 }
 
 // ---------------------------------------------------------------- línea de comandos
@@ -251,7 +300,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const mb = (b) => `${(b / 1048576).toFixed(2)} MB`;
     console.log(`Paquete listo en ${path.relative(process.cwd(), r.destino) || '.'} (${r.archivos} archivos).`);
     if (r.privacidadPendiente) console.warn(`AVISO: privacidad/index.html tiene ${r.privacidadPendiente} marcadores [COMPLETAR: …] sin llenar. Complétalos antes de publicar.`);
-    for (const x of r.versionados) console.log(`  ${x.ruta}  ${x.origen.endsWith('.glb') ? mb(x.bytes) : `${(x.bytes / 1024).toFixed(0)} KB`}`);
+    for (const x of r.versionados) console.log(`  ${x.ruta}  ${/\.(glb|mp4)$/.test(x.origen) ? mb(x.bytes) : `${(x.bytes / 1024).toFixed(0)} KB`}`);
   } catch (e) {
     console.error(e instanceof ErrorPublicacion ? e.message : e);
     process.exit(1);

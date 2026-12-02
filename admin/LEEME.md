@@ -1,4 +1,4 @@
-# Panel privado de Gama & Talla · etapas 15A, 15B, 16, 17, 18, 19, 20, 21, 22, 23 y 24
+# Panel privado de Gama & Talla · etapas 15A, 15B, 16, 17, 18, 19, 20, 21, 22, 23, 24 y 26
 
 Ingreso con correo y contraseña, tablero del catálogo, **gestión de la disponibilidad de las tallas**
 (15B), **administración del catálogo** (16): zapatillas, colores, precios, tallas y fotografías WebP,
@@ -63,6 +63,52 @@ reglas son los de siempre.
 | Novedades y diferencias (comparar, decidir, aplicar, memoria) | Sección antes de las fichas | Vista Novedades (también desde «Comparar con mi inventario») |
 | Avisos | Pie, enteros | Pie, compactos con «Ver aviso» (los que piden decidir, enteros; sin aviso, sin fila) |
 | Editor: datos, colores, plazo | Datos, plazo, colores | Datos, colores, publicación y duración; resumen en escritorio |
+
+## Etapa 26 · «Leer una captura» (en «Escribir una ficha a mano»)
+
+En cada publicación de una ficha, **Leer una captura** abre una ventana: elegir una captura de pantalla (galería o
+archivos; PNG, JPEG o WebP, hasta 15 MB y 40 megapíxeles) → leer su texto y proponer el recorte de la foto → revisar
+→ **Usar en esta ficha**. Código: `admin/leer-captura.js`; lo aplica `aplicarCaptura` de `admin/importador.js`.
+
+- **OCR local.** Tesseract.js 7.0.0 con su núcleo WebAssembly 7.0.0 (solo LSTM) y el modelo español 4.0.0_best_int, todo en
+  `admin/vendor/` con licencias y notas de origen. Se carga al leer la primera captura, en un trabajador del propio panel
+  (sin `blob:` ni CDN, sin caché en IndexedDB); se termina al cerrar la ventana o con **Detener**. La captura no sale del
+  navegador. La CSP del panel no cambió.
+- **Foto y mensaje.** El marco de la aplicación (un color plano alrededor de la foto) se detecta en una copia reducida: el
+  mensaje se lee fuera de la foto; dentro solo se busca una etiqueta de referencia («Ref1495»), que nunca se toma como el
+  principio del mensaje. Los restos de emojis y controles se quitan de los extremos de cada línea.
+- **Datos.** Los extrae el lector de siempre (`texto-proveedor.js`) del texto reconocido, que se puede corregir en la
+  ventana. Lo vacío se completa; lo que ya tiene la ficha se conserva salvo «Usar lo leído» (se muestran los dos valores);
+  lo que la captura no trae no se borra. Un precio con condición («precio al por mayor») no se toma solo como el del
+  proveedor (casilla expresa) y el de venta nunca sale de él. La referencia leída va a **Referencia del proveedor** de la
+  ficha (se guarda en `referencia_proveedor`, privada).
+- **Recorte.** Se propone el rectángulo de la foto (par completo, en su proporción, sin el mensaje); se ajusta con
+  tiradores de 44 px o con un control por borde, con vista previa. Se recorta del original (orientación corregida, sin
+  filtros) y entra por `fotos.js` como cualquier foto. No se acepta un recorte que es la captura entera o que pisa el
+  mensaje; «No añadir la foto» usa solo los datos.
+- **Protecciones.** Turno y contexto (lote, ficha, color, perfil del proveedor, sesión): una lectura tardía o detenida no
+  entrega nada; si la ficha cambió mientras se revisaba, no se aplica sin volver a revisar; un doble clic aplica una vez;
+  mientras se guarda el lote, «Usar en esta ficha» espera. Cancelar o Escape no cambia nada.
+- **Borrador.** La captura original queda en el borrador local (clase «original», también en el respaldo exportado) para
+  **Volver a recortar**, que sustituye la foto de esa captura si aún no se subió. Nunca se sube a Supabase.
+- **Corrección (captura de Karl Lagerfeld).** Una foto oscura (zapatillas negras casi del color del marco) se detectaba
+  solo en parte: la mitad de arriba se leía como mensaje («EX» al principio) y sus «líneas» falsas caían dentro de la foto,
+  así que un recorte correcto se rechazaba. Ahora la foto es la mayor región conexa que no es marco (el marco se rellena
+  desde el borde con su color plano). Los emojis se quitan del mensaje antes de leer («dama🌸» ya no es «damage») y la caja
+  de cada línea es la de las palabras que quedan.
+  «Karl Lagerfeld» está en el diccionario de marcas. Si «Usar en esta ficha» no puede aplicar, el botón aparece desactivado
+  y el motivo va en el pie, junto a él, con «Ajustar el recorte» y «No añadir la foto».
+- **Texto de color (corrección 2).** El color NO basta para quitar una región: un mensaje en azul, rojo, verde u otro color
+  es información (marca, modelo, tallas, precio) y se lee entero. Una región solo es un adorno si es de color, casi
+  cuadrada y además un dibujo: con varios tonos en su interior (los emojis sombreados) o mucho más alta que las letras de su
+  línea (un emoji plano). Una letra de cualquier color es de un solo tono y de la altura de las demás: se conserva. Ante la
+  duda se conserva. Pruebas con OCR real en blanco, azul, rojo, verde, magenta, amarillo y mezclado, con y sin emojis.
+- **Limitaciones conocidas.** Es OCR: textos pequeños, borrosos, cursivas raras o fondos con textura pueden leerse mal o
+  no leerse; por eso todo se revisa antes de usarlo. Capturas sin marco plano (una foto suelta) dan un recorte dudoso que
+  hay que ajustar. Solo español.
+
+Pruebas: `tests/etapa26/` (OCR real; la captura real del proveedor se lee de `GT_CAPTURA_ONCLOUD` y no está en el
+repositorio, ni la de Karl Lagerfeld, `GT_CAPTURA_KARL`; las demás capturas son ficticias y se generan en la prueba). Solo contra 8770 y el Supabase local.
 
 ## Etapa 24 · Colores, navegación del lote, desplazamiento, «Cambiar estado» y avisos
 

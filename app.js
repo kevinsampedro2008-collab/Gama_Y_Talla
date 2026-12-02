@@ -2964,10 +2964,206 @@ function renderizarGuia(marcaDestacada = "") {
 
 function abrirGuia(origen, marca = "") {
   renderizarGuia(marca);
+  prepararGuiaProveedor();
   // Cada apertura empieza arriba (la marca del producto va primero).
   const cuerpo = $("#guia-tallas .guia-cuerpo");
   if (cuerpo) cuerpo.scrollTop = 0;
   abrirDialogo($("#guia-tallas"), origen);
+}
+
+/* ---------- Guías del proveedor (dentro de la guía de tallas) ----------
+   Las dos imágenes que entrega el proveedor (hombre y dama), tal cual, con su transcripción para lectores de pantalla.
+   Son ORIENTATIVAS: no son equivalencias oficiales (esas son las tablas verificadas de data/guias-tallas.json, que
+   siguen intactas) y no cambian las tallas del inventario. Los valores se copian exactamente de las imágenes, con la
+   misma notación que las tablas verificadas (8.5) y «40/41» tal cual: aquí no se calcula ni se corrige nada.
+   - Celular y tableta: una guía a la vez, con pestañas. Escritorio (960 px o más): las dos, una junto a otra.
+   - Las imágenes se piden al abrir la guía por primera vez (y con loading="lazy", la oculta espera a mostrarse).
+   - «Ampliar» abre la imagen completa en #guia-zoom, encima de la guía; al cerrarla, el foco vuelve a su botón. */
+const GUIAS_PROVEEDOR = Object.freeze({
+  hombre: Object.freeze({
+    rotulo: "Hombre",
+    tablas: Object.freeze([
+      { marcas: "Nike", nacional: ["37", "38", "39", "40/41", "42"], us: ["7", "8", "8.5", "9.5", "10"], eu: ["40", "41", "42", "43", "44"], cm: ["25", "26", "26.5", "27.5", "28"] },
+      { marcas: "Adidas", nacional: ["37", "38", "39", "40/41", "42"], us: ["7", "8", "8.5", "9.5", "10"], eu: ["40", "41", "42", "43", "44"], cm: ["25", "26", "26.5", "27.5", "28"] },
+      { marcas: "Reebok", nacional: ["37", "38", "39", "40/41", "42"], us: ["7.5", "8.5", "9", "10", "10.5"], eu: ["40", "41", "42", "43", "44"], cm: ["25", "26", "26.5", "27.5", "28"] }
+    ])
+  }),
+  dama: Object.freeze({
+    rotulo: "Dama",
+    tablas: Object.freeze([
+      { marcas: "Nike", nacional: ["35", "36", "37", "38"], us: ["5.5", "6.5", "7", "8"], eu: ["36", "37", "38", "39"], cm: ["22.5", "23.5", "24", "24.5"] },
+      { marcas: "Adidas", nacional: ["35", "36", "37", "38"], us: ["5", "6", "6.5", "7.5"], eu: ["36", "37", "38", "39"], cm: ["22.5", "23.5", "24", "24.5"] },
+      { marcas: "Puma, Reebok y Le Coq Sportif", nacional: ["35", "36", "37", "38"], us: ["6", "7", "7.5", "8.5"], eu: ["36", "37", "38", "39"], cm: ["22.5", "23.5", "24", "24.5"] }
+    ])
+  })
+});
+const FILAS_PROVEEDOR = Object.freeze([["nacional", "Nacional"], ["us", "US"], ["eu", "EUR / FR"], ["cm", "Centímetros"]]);
+const ZOOM_GUIA = Object.freeze([1, 1.5, 2, 3]);
+const guiaProveedor = { elegida: "hombre", preparada: false, zoom: 0, abierta: "" };
+const escritorioGuia = () => window.matchMedia("(min-width: 960px)").matches;
+
+function crearTablasProveedor(id) {
+  const guia = GUIAS_PROVEEDOR[id];
+  return guia.tablas.map((datos) => {
+    const tabla = crearElemento("table", "guia-tabla guia-tabla-proveedor");
+    tabla.append(crearElemento("caption", "", `${datos.marcas} · ${guia.rotulo.toLowerCase()} (según el proveedor)`));
+    const tbody = crearElemento("tbody");
+    FILAS_PROVEEDOR.forEach(([clave, rotulo]) => {
+      const fila = crearElemento("tr");
+      const cabecera = crearElemento("th", "", rotulo);
+      cabecera.scope = "row";
+      fila.append(cabecera, ...datos[clave].map((valor) => crearElemento("td", "", valor)));
+      tbody.append(fila);
+    });
+    tabla.append(tbody);
+    const envoltura = crearElemento("div", "guia-tabla-envoltura");
+    envoltura.append(tabla);
+    return envoltura;
+  });
+}
+
+// Primera apertura: pide las imágenes y pinta la transcripción. Las siguientes solo ajustan la composición.
+function prepararGuiaProveedor() {
+  if (!guiaProveedor.preparada) {
+    $$("#guia-proveedor img[data-guia-src]").forEach((img) => { img.src = img.dataset.guiaSrc; });
+    $$("#guia-proveedor [data-tablas-proveedor]").forEach((caja) => caja.replaceChildren(...crearTablasProveedor(caja.dataset.tablasProveedor)));
+    guiaProveedor.preparada = true;
+  }
+  componerGuiaProveedor();
+}
+
+/* Pestañas en pantallas estrechas; en escritorio no hay pestañas (las dos guías se ven a la vez), así que se quitan
+   sus funciones de accesibilidad para no anunciar un control que no existe. */
+function componerGuiaProveedor() {
+  const seccion = $("#guia-proveedor");
+  if (!seccion) return;
+  const ancho = escritorioGuia();
+  seccion.classList.toggle("es-doble", ancho);
+  $$("[data-guia-proveedor]", seccion).forEach((pestana) => {
+    const activa = pestana.dataset.guiaProveedor === guiaProveedor.elegida;
+    pestana.setAttribute("aria-selected", String(activa));
+    pestana.tabIndex = activa ? 0 : -1;
+  });
+  $$("[data-panel-proveedor]", seccion).forEach((panel) => {
+    panel.hidden = !ancho && panel.dataset.panelProveedor !== guiaProveedor.elegida;
+    if (ancho) { panel.removeAttribute("role"); panel.removeAttribute("aria-labelledby"); }
+    else { panel.setAttribute("role", "tabpanel"); panel.setAttribute("aria-labelledby", `guia-prov-tab-${panel.dataset.panelProveedor}`); }
+  });
+}
+
+function elegirGuiaProveedor(id, { foco = false } = {}) {
+  if (!GUIAS_PROVEEDOR[id]) return;
+  guiaProveedor.elegida = id;
+  componerGuiaProveedor();
+  if (foco) $(`#guia-prov-tab-${id}`)?.focus();
+}
+
+function irAGuiaProveedor() {
+  const seccion = $("#guia-proveedor");
+  if (!seccion) return;
+  seccion.scrollIntoView({ block: "start", behavior: animacionReducida() ? "auto" : "smooth" });
+  seccion.focus({ preventScroll: true });
+}
+
+/* Ampliación: la imagen completa, primero ajustada al ancho disponible (sin recortes ni deformaciones) y luego a
+   1,5×, 2× o 3× de ese ancho. Se recorre con el desplazamiento propio de la vista (arrastre, rueda o flechas). */
+function abrirZoomGuia(id, origen) {
+  const dialogo = $("#guia-zoom");
+  const guia = GUIAS_PROVEEDOR[id];
+  const original = $(`#guia-prov-${id} img`);
+  if (!dialogo || !guia || !original) return;
+  const imagen = $(".zoom-guia-imagen", dialogo);
+  imagen.src = original.dataset.guiaSrc;
+  imagen.alt = original.alt;
+  $("#guia-zoom-titulo").textContent = `Guía del proveedor · ${guia.rotulo}`;
+  guiaProveedor.abierta = id;
+  fijarZoomGuia(0);
+  abrirDialogo(dialogo, origen);
+  const vista = $("[data-zoom-vista]", dialogo);
+  vista.scrollTo(0, 0);
+  vista.focus({ preventScroll: true });
+}
+
+function fijarZoomGuia(nivel, punto = null) {
+  const dialogo = $("#guia-zoom");
+  const vista = dialogo && $("[data-zoom-vista]", dialogo);
+  if (!vista) return;
+  const anterior = ZOOM_GUIA[guiaProveedor.zoom];
+  guiaProveedor.zoom = Math.max(0, Math.min(ZOOM_GUIA.length - 1, nivel));
+  const escala = ZOOM_GUIA[guiaProveedor.zoom];
+  // Conserva el punto que se miraba (el centro, o donde se hizo doble clic) al cambiar de tamaño.
+  const centroX = punto ? punto.x : vista.clientWidth / 2;
+  const centroY = punto ? punto.y : vista.clientHeight / 2;
+  const relX = (vista.scrollLeft + centroX) / Math.max(1, vista.scrollWidth);
+  const relY = (vista.scrollTop + centroY) / Math.max(1, vista.scrollHeight);
+  vista.style.setProperty("--zoom-guia", String(escala));
+  vista.classList.toggle("es-ampliada", escala > 1);
+  $("#guia-zoom-nivel").textContent = escala === 1 ? "Ajustada" : `${String(escala).replace(".", ",")}×`;
+  $$("[data-zoom-guia]", dialogo).forEach((boton) => {
+    const paso = Number(boton.dataset.zoomGuia);
+    boton.disabled = paso < 0 ? guiaProveedor.zoom === 0 : guiaProveedor.zoom === ZOOM_GUIA.length - 1;
+  });
+  if (anterior !== escala) {
+    vista.scrollLeft = relX * vista.scrollWidth - centroX;
+    vista.scrollTop = relY * vista.scrollHeight - centroY;
+  }
+}
+
+function iniciarGuiaProveedor() {
+  const guia = $("#guia-tallas");
+  const zoom = $("#guia-zoom");
+  if (!guia || !zoom) return;
+  guia.addEventListener("click", (evento) => {
+    const pestana = evento.target.closest("[data-guia-proveedor]");
+    if (pestana) { elegirGuiaProveedor(pestana.dataset.guiaProveedor); return; }
+    const ampliar = evento.target.closest("[data-ampliar-guia]");
+    if (ampliar) { abrirZoomGuia(ampliar.dataset.ampliarGuia, ampliar); return; }
+    if (evento.target.closest("[data-ir-guia-proveedor]")) irAGuiaProveedor();
+  });
+  // Pestañas con el teclado: flechas, Inicio y Fin (activación automática).
+  $(".guia-proveedor-pestanas", guia)?.addEventListener("keydown", (evento) => {
+    const orden = Object.keys(GUIAS_PROVEEDOR);
+    const actual = orden.indexOf(guiaProveedor.elegida);
+    const destino = { ArrowRight: actual + 1, ArrowLeft: actual - 1, Home: 0, End: orden.length - 1 }[evento.key];
+    if (destino === undefined) return;
+    evento.preventDefault();
+    elegirGuiaProveedor(orden[(destino + orden.length) % orden.length], { foco: true });
+  });
+  window.matchMedia("(min-width: 960px)").addEventListener("change", componerGuiaProveedor);
+
+  const vista = $("[data-zoom-vista]", zoom);
+  zoom.addEventListener("click", (evento) => {
+    const paso = evento.target.closest("[data-zoom-guia]");
+    if (paso) fijarZoomGuia(guiaProveedor.zoom + Number(paso.dataset.zoomGuia));
+  });
+  zoom.addEventListener("keydown", (evento) => {
+    if (evento.ctrlKey || evento.metaKey || evento.altKey) return; // el zoom del navegador sigue siendo suyo
+    if (evento.key === "+" || evento.key === "=") { evento.preventDefault(); fijarZoomGuia(guiaProveedor.zoom + 1); }
+    else if (evento.key === "-" || evento.key === "_") { evento.preventDefault(); fijarZoomGuia(guiaProveedor.zoom - 1); }
+    else if (evento.key === "0") { evento.preventDefault(); fijarZoomGuia(0); }
+  });
+  // Doble clic o doble toque: acerca a 2× en ese punto; en la imagen ya ampliada, vuelve a ajustarla.
+  vista.addEventListener("dblclick", (evento) => {
+    const caja = vista.getBoundingClientRect();
+    fijarZoomGuia(guiaProveedor.zoom === 0 ? 2 : 0, { x: evento.clientX - caja.left, y: evento.clientY - caja.top });
+  });
+  // Arrastrar con el ratón para recorrer la imagen ampliada (en pantallas táctiles, el desplazamiento nativo).
+  let arrastre = null;
+  vista.addEventListener("pointerdown", (evento) => {
+    if (evento.pointerType !== "mouse" || evento.button !== 0 || !vista.classList.contains("es-ampliada")) return;
+    arrastre = { x: evento.clientX, y: evento.clientY, izquierda: vista.scrollLeft, arriba: vista.scrollTop };
+    vista.setPointerCapture(evento.pointerId);
+    vista.classList.add("es-arrastrando");
+  });
+  vista.addEventListener("pointermove", (evento) => {
+    if (!arrastre) return;
+    vista.scrollLeft = arrastre.izquierda - (evento.clientX - arrastre.x);
+    vista.scrollTop = arrastre.arriba - (evento.clientY - arrastre.y);
+  });
+  const soltar = () => { arrastre = null; vista.classList.remove("es-arrastrando"); };
+  vista.addEventListener("pointerup", soltar);
+  vista.addEventListener("pointercancel", soltar);
+  zoom.addEventListener("close", () => { guiaProveedor.abierta = ""; soltar(); });
 }
 
 /* ---------- Carrito ----------
@@ -4646,6 +4842,7 @@ function iniciar() {
   iniciarEnvio();
   iniciarPolitica();
   iniciarGuia();
+  iniciarGuiaProveedor();
   cargarProductos();
 }
 

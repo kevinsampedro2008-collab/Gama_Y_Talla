@@ -146,9 +146,9 @@ test.describe('Contenido de dist', () => {
     let actual = null;
     for (const l of lineas) { if (l.startsWith('/')) { actual = l; bloques[actual] = []; } else if (actual && l.trim()) bloques[actual].push(l.trim()); }
     const inmutables = Object.entries(bloques).filter(([, v]) => v.some((x) => x.includes('immutable'))).map(([k]) => k);
-    expect(inmutables).toHaveLength(5);
+    expect(inmutables).toHaveLength(7);
     for (const ruta of inmutables) {
-      expect(ruta).toMatch(/^\/assets\/images\/(models\/optimized\/af1-model-(high|medium|low)|intro\/poster-(amplio|compacto))\.[0-9a-f]{10}\.(glb|webp)$/);
+      expect(ruta).toMatch(/^\/assets\/images\/(models\/optimized\/af1-model-(high|medium|low)\.[0-9a-f]{10}\.glb|intro\/poster-(amplio|compacto)\.[0-9a-f]{10}\.webp|intro\/presentacion-(amplia|vertical)\.[0-9a-f]{10}\.mp4)$/);
       expect(fs.existsSync(path.join(dist, ruta)), ruta).toBe(true);
       expect(bloques[ruta]).toEqual(['Cache-Control: public, max-age=31536000, immutable']);
     }
@@ -158,13 +158,13 @@ test.describe('Contenido de dist', () => {
     expect(bloques['/admin/config.js']).toEqual(['Cache-Control: no-store']);
     expect(fs.readFileSync(path.join(dist, '_redirects'), 'utf8')).toContain('/admin  /admin/  301');
     // Los originales sin hash no están en el paquete.
-    for (const sinHash of ['assets/images/models/optimized/af1-model-high.glb', 'assets/images/intro/poster-amplio.webp']) expect(fs.existsSync(path.join(dist, sinHash))).toBe(false);
+    for (const sinHash of ['assets/images/models/optimized/af1-model-high.glb', 'assets/images/intro/poster-amplio.webp', 'assets/images/intro/presentacion-amplia.mp4']) expect(fs.existsSync(path.join(dist, sinHash))).toBe(false);
   });
 
   test('las referencias de catalog-intro.js apuntan a los archivos versionados y existen', () => {
     const js = fs.readFileSync(path.join(dist, 'assets/js/catalog-intro.js'), 'utf8');
-    const rutas = [...js.matchAll(/"((?:assets\/images\/intro\/poster-[a-z]+|optimized\/af1-model-[a-z]+)\.[0-9a-f]{10}\.(?:webp|glb))"/g)].map((m) => m[1]);
-    expect(rutas).toHaveLength(5);
+    const rutas = [...js.matchAll(/"((?:assets\/images\/intro\/(?:poster|presentacion)-[a-z]+|optimized\/af1-model-[a-z]+)\.[0-9a-f]{10}\.(?:webp|glb|mp4))"/g)].map((m) => m[1]);
+    expect(rutas).toHaveLength(7);
     for (const r of rutas) expect(fs.existsSync(path.join(dist, r.startsWith('optimized/') ? `assets/images/models/${r}` : r)), r).toBe(true);
   });
 
@@ -173,7 +173,7 @@ test.describe('Contenido de dist', () => {
     for (const d of ['assets', 'admin', 'data', 'privacidad']) fs.cpSync(path.join(RAIZ, d), path.join(copia, d), { recursive: true, filter: (o) => !/af1-model\.glb$/.test(o) && !(/editadas[\\/]zapatilla_\d+\.webp$/.test(o) && !/zapatilla_(48|24|11)\.webp$/.test(o)) });
     for (const f of ['index.html', 'styles.css', 'app.js', 'favicon.svg']) fs.cpSync(path.join(RAIZ, f), path.join(copia, f));
     fs.mkdirSync(path.join(copia, 'scripts')); fs.cpSync(SCRIPT, path.join(copia, 'scripts', 'preparar-publicacion.mjs'));
-    const nombres = (d) => fs.readdirSync(path.join(d, 'assets/images'), { recursive: true }).map(String).filter((f) => /\.[0-9a-f]{10}\.(glb|webp)$/.test(f)).map((f) => f.split(path.sep).join('/')).sort();
+    const nombres = (d) => fs.readdirSync(path.join(d, 'assets/images'), { recursive: true }).map(String).filter((f) => /\.[0-9a-f]{10}\.(glb|webp|mp4)$/.test(f)).map((f) => f.split(path.sep).join('/')).sort();
     expect(construir(path.join(temporal, 'a'), ENTORNO, copia).status).toBe(0);
     expect(construir(path.join(temporal, 'b'), ENTORNO, copia).status).toBe(0);
     expect(nombres(path.join(temporal, 'b')), 'mismos bytes, mismas URLs').toEqual(nombres(path.join(temporal, 'a')));
@@ -183,7 +183,7 @@ test.describe('Contenido de dist', () => {
     const cambiados = despues.filter((n) => !antes.includes(n));
     expect(cambiados).toHaveLength(1);
     expect(cambiados[0]).toMatch(/poster-compacto\.[0-9a-f]{10}\.webp$/);
-    expect(despues.filter((n) => antes.includes(n))).toHaveLength(4);
+    expect(despues.filter((n) => antes.includes(n))).toHaveLength(6);
     expect(fs.readFileSync(path.join(temporal, 'c/assets/js/catalog-intro.js'), 'utf8')).toContain(cambiados[0].replace('assets/images/', 'assets/images/'));
   });
 

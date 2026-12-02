@@ -42,11 +42,22 @@ const CANALES_CAMARA = ["az", "el", "ajuste", "giro", "cierre", "dx"];
 const CANALES_LUZ = ["exp", "clave", "borde", "relleno", "cobalto", "entorno", "piscina"];
 
 /* Rectángulo seguro (coordenadas normalizadas −1…1) donde debe caber la zapatilla:
-   en escritorio, la columna central entre los textos; en celular, la mitad superior. */
+   · amplio (computador): la franja central entre las frases de las esquinas;
+   · compacto (celular o tableta en vertical): el espacio entre la barra superior y los textos de abajo;
+   · horizontal (celular acostado o ventana baja): la mitad derecha, con los textos en la columna izquierda.
+   El tamaño final lo fija «ajuste» (fracción del rectángulo) según el guion y el formato. */
 const ENCUADRES = {
-  amplio: { normal: { cx: 0, cy: 0.02, w: 1.5, h: 1.4 }, cierre: { cx: 0, cy: 0.26, w: 1.3, h: 0.92 } },
-  compacto: { normal: { cx: 0, cy: 0.16, w: 1.9, h: 1.0 }, cierre: { cx: 0, cy: 0.26, w: 1.86, h: 0.8 } }
+  amplio: { normal: { cx: 0, cy: 0.12, w: 1.72, h: 1.52 }, cierre: { cx: 0, cy: 0.3, w: 1.6, h: 1.16 } },
+  compacto: { normal: { cx: 0, cy: 0.2, w: 1.96, h: 1.08 }, cierre: { cx: 0, cy: 0.32, w: 1.9, h: 0.86 } },
+  horizontal: { normal: { cx: 0.36, cy: -0.06, w: 1.2, h: 1.42 }, cierre: { cx: 0.36, cy: -0.06, w: 1.2, h: 1.42 } }
 };
+// Fracción del rectángulo seguro que ocupa la zapatilla según el formato (en vertical manda el ancho).
+const FRACCION = {
+  amplio: (ajuste) => ajuste,
+  compacto: (ajuste) => Math.min(0.9, ajuste * 1.36),
+  horizontal: (ajuste) => Math.min(0.9, ajuste * 1.25)
+};
+const formatoDe = (valor) => (typeof valor === "string" && valor in ENCUADRES ? valor : valor === true ? "compacto" : "amplio");
 
 const BASE = { clave: 3.1, borde: 3.2, relleno: 0.4, cobalto: 1.5, entorno: 0.42 };
 
@@ -136,10 +147,13 @@ function reducirTextura(textura, maximo) {
 
 /* ---------- Escena ---------- */
 
-/* calidad: { pixeles: límite de pixel ratio, pisoPixeles: mínimo al que puede bajar en ejecución,
-   antialias, precision ("highp" | "mediump"), sombra: sombra de contacto bajo la suela }. */
-export function crearEscena({ contenedor, preparado, compacto: compactoInicial, calidad = {} }) {
-  let compacto = compactoInicial;
+/* formato: "amplio" | "compacto" | "horizontal" (también acepta compacto: true/false).
+   calidad: { pixeles: límite de pixel ratio, pisoPixeles: mínimo al que puede bajar en ejecución,
+   antialias, precision ("highp" | "mediump"), sombra: sombra de contacto bajo la suela }.
+   encuadres: solo para generar el vídeo y los pósteres (rectángulos propios del archivo, con margen
+   para el recorte de «cover»); la presentación en vivo usa ENCUADRES. */
+export function crearEscena({ contenedor, preparado, formato: formatoInicial, compacto: compactoInicial, calidad = {}, encuadres = null }) {
+  let formato = formatoDe(formatoInicial ?? compactoInicial);
   let limitePixeles = calidad.pixeles ?? 1.75;
   const pisoPixeles = Math.min(limitePixeles, calidad.pisoPixeles ?? 1);
   const renderer = new THREE.WebGLRenderer({
@@ -193,14 +207,14 @@ export function crearEscena({ contenedor, preparado, compacto: compactoInicial, 
   const direccion = new THREE.Vector3();
   const punto = new THREE.Vector3();
 
-  function redimensionar(nuevoCompacto = compacto) {
-    compacto = nuevoCompacto;
+  function redimensionar(nuevoFormato = formato) {
+    formato = formatoDe(nuevoFormato);
     const ancho = contenedor.clientWidth || window.innerWidth;
     const alto = contenedor.clientHeight || window.innerHeight;
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, limitePixeles));
     renderer.setSize(ancho, alto, false);
     camara.aspect = ancho / alto;
-    camara.fov = compacto ? 30 : 24;
+    camara.fov = formato === "compacto" ? 30 : 24;
     camara.updateProjectionMatrix();
   }
 
@@ -242,17 +256,16 @@ export function crearEscena({ contenedor, preparado, compacto: compactoInicial, 
 
   function actualizar(t) {
     muestrear(t, valores);
-    const juego = compacto ? ENCUADRES.compacto : ENCUADRES.amplio;
+    const juego = encuadres || ENCUADRES[formato];
     const rect = mezclarRect(juego.normal, juego.cierre, valores.cierre);
     // En pantallas amplias, la zapatilla cede espacio al lado donde aparece la frase.
-    if (!compacto) rect.cx += valores.dx;
+    if (formato === "amplio") rect.cx += valores.dx;
 
     // Primero la pose de guion (sin flotación) para encuadrar; después la flotación sutil.
     pivote.position.set(0, 0, 0);
     pivote.rotation.set(0, valores.giro * GRADO, 0);
     pivote.updateMatrixWorld(true);
-    // En vertical la zapatilla se lee mejor un poco más grande (el ancho manda).
-    const fraccion = compacto ? Math.min(0.86, valores.ajuste * 1.15) : valores.ajuste;
+    const fraccion = FRACCION[formato](valores.ajuste);
     encuadrar(valores.az * GRADO, valores.el * GRADO, fraccion, rect);
     const flotacion = Math.sin(t * 1.05) * 0.018;
     pivote.position.y = flotacion;
@@ -281,7 +294,7 @@ export function crearEscena({ contenedor, preparado, compacto: compactoInicial, 
     const actual = renderer.getPixelRatio();
     if (actual - pisoPixeles > 0.01) {
       limitePixeles = Math.max(pisoPixeles, Math.round((actual - 0.25) * 100) / 100);
-      redimensionar(compacto);
+      redimensionar(formato);
       return { paso: "resolucion", pixeles: renderer.getPixelRatio() };
     }
     if (grupoSombra.visible) {
@@ -328,7 +341,7 @@ export function crearEscena({ contenedor, preparado, compacto: compactoInicial, 
     renderer.domElement.remove();
   }
 
-  redimensionar(compacto);
+  redimensionar(formato);
   return { actualizar, redimensionar, reducirCalidad, info, precalentar, exportar, destruir };
 }
 

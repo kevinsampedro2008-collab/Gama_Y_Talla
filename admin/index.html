@@ -44,6 +44,10 @@
   <script src="sugerir-colores.js" defer></script>
   <!-- Etapa 24: visor de una foto (ampliar, acercar y mover) para «Sugerir colores». Solo muestra. -->
   <script src="visor-foto.js" defer></script>
+  <!-- Etapa 26: «Leer una captura» (OCR en este navegador). Tesseract.js y sus archivos (vendor/tesseract.js-7.0.0,
+       vendor/tesseract.js-core-7.0.0 y vendor/tessdata-spa-4.0.0_best_int) se cargan desde el panel al pedir la primera
+       lectura; nada se descarga de otro sitio (la CSP no admite otros orígenes de scripts ni trabajadores). -->
+  <script src="leer-captura.js" defer></script>
   <script src="importador.js" defer></script>
 </head>
 <body>

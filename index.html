@@ -540,13 +540,42 @@
     </div>
   </dialog>
 
-  <dialog class="modal modal-guia" id="guia-tallas" aria-labelledby="guia-titulo"><div class="modal-caja guia"><header class="guia-cabecera"><div><p class="etiqueta-mono">Guía de tallas</p><h2 id="guia-titulo">Cómo elegir tu talla EU</h2></div><button class="boton-cerrar" type="button" data-cerrar aria-label="Cerrar guía de tallas"><svg class="icono" aria-hidden="true"><use href="#icono-cerrar"></use></svg></button></header><div class="guia-cuerpo"><p class="guia-intro">Las tallas se muestran en numeración europea (EU). La equivalencia nacional puede variar según la marca, el género, el modelo y la horma. Usa esta guía como orientación y confirma tus dudas con nosotros.</p><ol class="guia-pasos"><li><strong>Mide tu pie.</strong> De pie, marca en una hoja el talón y la punta del dedo más largo. Mide ambos pies y utiliza la medida mayor.</li><li><strong>Revisa la etiqueta</strong> de unas zapatillas que te queden bien para identificar la numeración de esa marca.</li><li><strong>Consulta la tabla oficial.</strong> Las marcas pueden usar numeraciones EU diferentes; por ejemplo, Adidas utiliza tercios. Consulta la tabla de tu marca y comprueba la etiqueta del modelo.</li><li><strong>Pregúntanos.</strong> Si no aparece una equivalencia verificada, confirma tu talla por WhatsApp antes de pagar.</li></ol><div class="guia-marcas" id="guia-marcas"></div><p class="guia-aviso"><svg class="icono" aria-hidden="true"><use href="#icono-info"></use></svg><span>Las equivalencias dependen de la tabla aplicable al modelo. No tomes una orientación como garantía de ajuste.</span></p></div></div></dialog>
+  <dialog class="modal modal-guia" id="guia-tallas" aria-labelledby="guia-titulo"><div class="modal-caja guia"><header class="guia-cabecera"><div><p class="etiqueta-mono">Guía de tallas</p><h2 id="guia-titulo">Cómo elegir tu talla EU</h2></div><button class="boton-cerrar" type="button" data-cerrar aria-label="Cerrar guía de tallas"><svg class="icono" aria-hidden="true"><use href="#icono-cerrar"></use></svg></button></header><div class="guia-cuerpo"><p class="guia-intro">Las tallas se muestran en numeración europea (EU). La equivalencia nacional puede variar según la marca, el género, el modelo y la horma. Usa esta guía como orientación y confirma tus dudas con nosotros.</p><button class="boton-texto guia-saltar" type="button" data-ir-guia-proveedor><svg class="icono" aria-hidden="true"><use href="#icono-flecha-abajo"></use></svg>Ver también las guías del proveedor (hombre y dama)</button><ol class="guia-pasos"><li><strong>Mide tu pie.</strong> De pie, marca en una hoja el talón y la punta del dedo más largo. Mide ambos pies y utiliza la medida mayor.</li><li><strong>Revisa la etiqueta</strong> de unas zapatillas que te queden bien para identificar la numeración de esa marca.</li><li><strong>Consulta la tabla oficial.</strong> Las marcas pueden usar numeraciones EU diferentes; por ejemplo, Adidas utiliza tercios. Consulta la tabla de tu marca y comprueba la etiqueta del modelo.</li><li><strong>Pregúntanos.</strong> Si no aparece una equivalencia verificada, confirma tu talla por WhatsApp antes de pagar.</li></ol><div class="guia-marcas" id="guia-marcas"></div>
+      <!-- Guías del proveedor: imágenes originales que entrega el proveedor. Son orientativas: no son equivalencias
+           oficiales de las marcas ni cambian las tallas del inventario. Las imágenes se cargan al abrir la guía
+           (data-guia-src) y la transcripción se pinta desde GUIAS_PROVEEDOR (app.js) con los valores exactos. -->
+      <section class="guia-proveedor" id="guia-proveedor" aria-labelledby="guia-proveedor-titulo" tabindex="-1">
+        <div class="guia-proveedor-cabecera"><h3 id="guia-proveedor-titulo">Guías del proveedor</h3><span class="sello sello-pendiente">No oficial</span></div>
+        <p class="guia-proveedor-nota">Son las tablas que nos entrega el proveedor, tal como las publica. Sirven como orientación: no son equivalencias oficiales de las marcas y no cambian las tallas disponibles de cada zapatilla. Si no coinciden con la tabla de la marca, confírmanos tu talla por WhatsApp.</p>
+        <div class="guia-proveedor-pestanas" role="tablist" aria-label="Guía del proveedor">
+          <button class="guia-proveedor-pestana" type="button" role="tab" id="guia-prov-tab-hombre" aria-controls="guia-prov-hombre" aria-selected="true" data-guia-proveedor="hombre">Hombre</button><button class="guia-proveedor-pestana" type="button" role="tab" id="guia-prov-tab-dama" aria-controls="guia-prov-dama" aria-selected="false" tabindex="-1" data-guia-proveedor="dama">Dama</button>
+        </div>
+        <div class="guia-proveedor-imagenes">
+          <figure class="guia-proveedor-figura" id="guia-prov-hombre" role="tabpanel" aria-labelledby="guia-prov-tab-hombre" data-panel-proveedor="hombre">
+            <figcaption class="guia-proveedor-rotulo">Hombre</figcaption>
+            <button class="guia-proveedor-marco" type="button" data-ampliar-guia="hombre" aria-haspopup="dialog" aria-controls="guia-zoom" aria-label="Ampliar la guía del proveedor de hombre"><img data-guia-src="assets/images/guias/proveedor-hombre.webp" width="720" height="1280" alt="Guía de tallas del proveedor para hombre: tablas de Nike, Adidas y Reebok con talla nacional, US, EUR/FR y centímetros." decoding="async" loading="lazy"></button>
+            <button class="boton-texto guia-proveedor-ampliar" type="button" data-ampliar-guia="hombre" aria-haspopup="dialog" aria-controls="guia-zoom"><svg class="icono" aria-hidden="true"><use href="#icono-buscar"></use></svg>Ampliar guía de hombre</button>
+            <details class="guia-proveedor-texto"><summary>Ver la guía de hombre como texto</summary><div class="guia-proveedor-tablas" data-tablas-proveedor="hombre"></div></details>
+          </figure>
+          <figure class="guia-proveedor-figura" id="guia-prov-dama" role="tabpanel" aria-labelledby="guia-prov-tab-dama" data-panel-proveedor="dama" hidden>
+            <figcaption class="guia-proveedor-rotulo">Dama</figcaption>
+            <button class="guia-proveedor-marco" type="button" data-ampliar-guia="dama" aria-haspopup="dialog" aria-controls="guia-zoom" aria-label="Ampliar la guía del proveedor de dama"><img data-guia-src="assets/images/guias/proveedor-dama.webp" width="720" height="1280" alt="Guía de tallas del proveedor para dama: tablas de Nike, Adidas y una común para Puma, Reebok y Le Coq Sportif con talla nacional, US, EUR/FR y centímetros." decoding="async" loading="lazy"></button>
+            <button class="boton-texto guia-proveedor-ampliar" type="button" data-ampliar-guia="dama" aria-haspopup="dialog" aria-controls="guia-zoom"><svg class="icono" aria-hidden="true"><use href="#icono-buscar"></use></svg>Ampliar guía de dama</button>
+            <details class="guia-proveedor-texto"><summary>Ver la guía de dama como texto</summary><div class="guia-proveedor-tablas" data-tablas-proveedor="dama"></div></details>
+          </figure>
+        </div>
+      </section>
+      <p class="guia-aviso"><svg class="icono" aria-hidden="true"><use href="#icono-info"></use></svg><span>Las equivalencias dependen de la tabla aplicable al modelo. No tomes una orientación como garantía de ajuste.</span></p></div></div></dialog>
+  <!-- Ampliación de una guía del proveedor: encima de la guía (que sigue abierta debajo). La barra con «Cerrar» va
+       fuera de la imagen: ningún control tapa las tablas. -->
+  <dialog class="modal modal-zoom-guia" id="guia-zoom" aria-labelledby="guia-zoom-titulo"><div class="modal-caja zoom-guia"><header class="zoom-guia-barra"><h2 class="zoom-guia-titulo" id="guia-zoom-titulo">Guía del proveedor</h2><div class="zoom-guia-controles" role="group" aria-label="Tamaño de la imagen"><button class="zoom-guia-boton" type="button" data-zoom-guia="-1" aria-label="Alejar"><svg class="icono" aria-hidden="true"><use href="#icono-menos"></use></svg></button><output class="zoom-guia-nivel" id="guia-zoom-nivel" aria-live="polite">Ajustada</output><button class="zoom-guia-boton" type="button" data-zoom-guia="1" aria-label="Acercar"><svg class="icono" aria-hidden="true"><use href="#icono-mas"></use></svg></button></div><button class="boton-cerrar zoom-guia-cerrar" type="button" data-cerrar aria-label="Cerrar ampliación"><svg class="icono" aria-hidden="true"><use href="#icono-cerrar"></use></svg><span class="zoom-guia-cerrar-texto">Cerrar</span></button></header><div class="zoom-guia-vista" tabindex="0" role="region" aria-label="Imagen ampliada; usa las flechas para moverte" data-zoom-vista><img class="zoom-guia-imagen" alt="" width="720" height="1280" decoding="async"></div><p class="zoom-guia-ayuda">Acerca con + o −, o con doble toque. Arrastra o usa las flechas para recorrerla.</p></div></dialog>
 
   <!-- Presentación cinematográfica de bienvenida (assets/js/catalog-intro.js). -->
   <dialog class="intro" id="intro-catalogo" tabindex="-1" aria-labelledby="intro-titulo" aria-describedby="intro-descripcion">
     <div class="intro-escenario">
       <div class="intro-fondo" data-intro-fondo aria-hidden="true"></div>
       <div class="intro-lienzo" data-intro-lienzo aria-hidden="true"></div>
+      <div class="intro-video" data-intro-video aria-hidden="true"></div>
       <div class="intro-poster intro-paso" data-intro-paso="poster" aria-hidden="true"></div>
 
       <header class="intro-barra">
@@ -586,6 +615,12 @@
         <p class="intro-titular">Encuentra tu próximo par.</p>
       </div>
 
+      <!-- Solo si el navegador no permite reproducir el vídeo por su cuenta (p. ej. modo de ahorro de batería). -->
+      <div class="intro-bloqueo" data-intro-bloqueo hidden>
+        <p class="intro-etiqueta">Gama &amp; Talla · Selección de zapatillas</p>
+        <button class="intro-ver" type="button" data-intro-ver><svg class="icono" aria-hidden="true"><use href="#icono-reproducir"></use></svg>Ver presentación</button>
+      </div>
+
       <div class="intro-telon" data-intro-telon aria-hidden="true"></div>
     </div>
   </dialog>
@@ -605,6 +640,7 @@
     <symbol id="icono-flecha-abajo" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="icono-flecha" viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></symbol>
     <symbol id="icono-chevron" viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></symbol>
+    <symbol id="icono-reproducir" viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5Z"/></symbol>
     <symbol id="icono-repetir" viewBox="0 0 24 24"><path d="M4.5 12a7.5 7.5 0 1 0 2.4-5.5"/><path d="M4.5 4v4h4"/></symbol>
     <symbol id="icono-check" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m8.5 12 2.5 2.5 4.5-5"/></symbol>
     <symbol id="icono-cerrar" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>

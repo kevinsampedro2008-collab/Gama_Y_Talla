@@ -2,6 +2,9 @@
 
 Este documento explica de dónde sale cada equivalencia de `data/guias-tallas.json` y cómo actualizarla. Última consulta de todas las fuentes: **2026-11-03**.
 
+Las **guías del proveedor** (imágenes de Hombre y Dama dentro de la guía de tallas, etapa 26) no están en
+`data/guias-tallas.json` ni cambian estas tablas: son orientativas y se muestran rotuladas «No oficial».
+
 Regla base: **ninguna talla se calcula**. Una fila solo existe si una fuente la publica, y dos tablas solo se relacionan por un valor que ambas publican.
 
 ## Resultado por marca

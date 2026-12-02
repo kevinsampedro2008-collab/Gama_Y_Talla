@@ -145,6 +145,14 @@ Los enlaces de consulta de esta versión se actualizaron a páginas oficiales qu
 
 Los enlaces se abren en una pestaña nueva. Las páginas y sus rutas pueden cambiar con el tiempo; si una marca modifica su sitio, actualiza el campo `url` correspondiente en `data/productos.json`.
 
+**Guías del proveedor (etapa 26).** Dentro de la misma guía, debajo de las tablas verificadas, están las dos imágenes que
+entrega el proveedor (`assets/images/guias/proveedor-hombre.webp` y `proveedor-dama.webp`, 720 × 1280, convertidas de los
+PNG originales sin recortar). Se rotulan «No oficial»: son orientativas, no son equivalencias de las marcas y no cambian
+las tallas del inventario. En el celular se ven de una en una (pestañas Hombre · Dama); en escritorio, las dos juntas.
+Cada una se amplía (acercar, alejar, «Cerrar» visible) y tiene su transcripción exacta para lectores de pantalla
+(`GUIAS_PROVEEDOR` en `app.js`, con «40/41» tal cual). Las imágenes se piden al abrir la guía. Si el proveedor cambia sus
+tablas, sustituye las dos imágenes y la transcripción a la vez.
+
 ### 5. Métodos de pago y envíos
 
 La página muestra Nequi, Bancolombia y transferencia bancaria. No añadas números de cuenta, horarios ni promesas de envío que no estén confirmados. El costo y el tiempo de entrega se deben acordar con el cliente.
@@ -217,7 +225,7 @@ npx playwright test tests/etapa17/publicacion.spec.js --workers=1
 3. **Borrador de WhatsApp desde el iPhone.** En Safari, arma un pedido y envíalo: WhatsApp debe abrirse con el chat del número
    comercial y un borrador que empieza por «GAMA & TALLA — NUEVO PEDIDO». **No lo envíes**: cierra el borrador. Comprueba que
    no se vean caracteres «�» y que los saltos de línea y los datos de envío estén completos.
-4. **Caché de la presentación.** Los modelos 3D y los pósteres llevan un hash en el nombre (por ejemplo
+4. **Caché de la presentación.** Los modelos 3D, los pósteres y los vídeos de respaldo llevan un hash en el nombre (por ejemplo
    `af1-model-medium.c6ba8831f9.glb`): su URL cambia solo si cambian sus bytes. `dist/_headers` les da
    `Cache-Control: public, max-age=31536000, immutable`; el HTML se revalida y los `config.js` son `no-store`.
    - Encabezado real: `curl -I https://<tu-sitio>/assets/images/models/optimized/<archivo-con-hash>.glb` debe mostrar
@@ -226,7 +234,15 @@ npx playwright test tests/etapa17/publicacion.spec.js --workers=1
      normalmente (sin «Disable cache» ni recarga forzada) y mira la columna **Size**/**Tamaño** de los `.glb` y los
      pósteres: debe decir **disk cache** o **memory cache**, sin transferir bytes.
    - Si quieres ver la presentación otra vez con el modelo en caché, usa «Volver a ver la presentación».
-5. **Dominio (Hostinger).** En Netlify, **Domain management → Domains → Add a domain** y, dentro del dominio, **Set up Netlify DNS /
+   - **Modo vídeo.** Con la aceleración gráfica desactivada en Chrome (Configuración → Sistema → «Usar aceleración de
+     gráficos cuando esté disponible»), la presentación debe moverse igual mediante el vídeo. En la consola,
+     `GamaTallaBienvenida.diagnostico()` muestra `modo: "video"`, el motivo, el archivo, el tiempo y los cuadros
+     decodificados. Con «Reducir movimiento» del sistema o el ahorro de datos, se muestra la imagen estática.
+5. **Guía y lector de capturas.** En la tienda publicada, abre «Guía de tallas» y comprueba que las guías del proveedor
+   cargan y se amplían. En el panel, «Leer una captura» descarga la primera vez unos 6 MB (Tesseract.js, uno de los tres
+   núcleos WebAssembly y el modelo español) desde el propio sitio: en la pestaña **Red** no debe aparecer ningún otro
+   dominio (salvo las fuentes de Google que ya usaba el panel).
+6. **Dominio (Hostinger).** En Netlify, **Domain management → Domains → Add a domain** y, dentro del dominio, **Set up Netlify DNS /
    Check DNS configuration**: ahí Netlify lista los registros exactos (normalmente un registro **A** o **ALIAS** para el dominio raíz y un
    **CNAME** para `www`). Cópialos en Hostinger → **Dominios → DNS / Nameservers → Administrar registros DNS**. Los cambios pueden tardar
    en propagarse; el certificado HTTPS se emite solo cuando el DNS apunta a Netlify.

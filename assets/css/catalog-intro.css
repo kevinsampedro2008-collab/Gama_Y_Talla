@@ -20,6 +20,11 @@
   --intro-ease-io: cubic-bezier(0.77, 0, 0.175, 1);
   --intro-margen: clamp(1.25rem, 4vw, 3.5rem);
   --intro-discontinua: repeating-linear-gradient(90deg, var(--intro-corcho) 0 6px, transparent 6px 12px);
+  /* Zona libre para la zapatilla del póster (recortado sin márgenes): entre la barra y el cierre. */
+  --poster-arriba: 13vh;
+  --poster-abajo: 41vh;
+  --poster-izq: 15vw;
+  --poster-der: 15vw;
 
   position: fixed;
   inset: 0;
@@ -55,13 +60,45 @@ html.intro-pendiente body { opacity: 0; }
   opacity: var(--intro-luz, 0);
 }
 .intro[data-modo="estatico"] .intro-fondo { transition: opacity 900ms ease; }
+.intro[data-modo="video"] .intro-fondo { transition: opacity 600ms ease; }
 .intro-lienzo { position: absolute; inset: 0; }
 .intro-lienzo canvas { display: block; width: 100%; height: 100%; }
 /* Paso a la versión estática con la escena ya en marcha: el lienzo se funde. */
 .intro-lienzo.retirando canvas { opacity: 0 !important; transition: opacity 400ms ease; }
 
+/* Vídeo de respaldo: tamaño y posición los fija catalog-intro.js. Si no cubre toda la pantalla, sus bordes
+   se funden (el fondo del vídeo y el de la capa son el mismo tono): no se ve ningún rectángulo. */
+.intro-video { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.intro-video video {
+  position: absolute;
+  display: block;
+  max-width: none;
+  object-fit: cover;
+  background: transparent;
+  opacity: 0;
+  transition: opacity 450ms ease;
+}
+.intro-video video[data-visible] { opacity: 1; }
+.intro-video video[data-ajuste="alto"] {
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 9%, #000 91%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 9%, #000 91%, transparent 100%);
+}
+.intro-video video[data-ajuste="ancho"] {
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 8%, #000 92%, transparent 100%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 8%, #000 92%, transparent 100%);
+}
+
 .intro-poster { position: absolute; inset: 0; }
-.intro-poster img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.intro-poster img {
+  position: absolute;
+  display: block;
+  top: var(--poster-arriba);
+  left: var(--poster-izq);
+  width: calc(100% - var(--poster-izq) - var(--poster-der));
+  height: calc(100% - var(--poster-arriba) - var(--poster-abajo));
+  max-width: none;
+  object-fit: contain;
+}
 
 /* ---------- Barra superior ---------- */
 .intro-barra {
@@ -212,7 +249,7 @@ html.intro-pendiente body { opacity: 0; }
 }
 
 /* Frases: a izquierda (abajo) y derecha (arriba) de la zapatilla. */
-.intro-frase { display: grid; gap: 1rem; width: min(24rem, 25vw); }
+.intro-frase { display: grid; gap: 1rem; width: min(22rem, 23vw); }
 .intro-frase-izq { left: var(--intro-margen); bottom: 18vh; }
 .intro-frase-der { right: var(--intro-margen); top: 14vh; }
 .intro-frase-indice {
@@ -259,6 +296,53 @@ html.intro-pendiente body { opacity: 0; }
   text-wrap: balance;
 }
 
+/* Reproducción automática rechazada: póster y una acción clara. «Saltar presentación» sigue arriba. */
+.intro-bloqueo {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  bottom: 15vh;
+  display: grid;
+  justify-items: center;
+  gap: 1.25rem;
+  padding-inline: var(--intro-margen);
+  text-align: center;
+}
+.intro-bloqueo[hidden] { display: none; }
+.intro-bloqueo .intro-etiqueta { margin: 0 -0.32em 0 0; }
+.intro-ver {
+  -webkit-appearance: none;
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.625rem;
+  min-height: 3rem;
+  padding: 0 1.5rem 0 1.25rem;
+  border: 0;
+  border-radius: var(--r-control, 6px);
+  background: var(--intro-crema);
+  color: var(--intro-noche);
+  font-family: "Archivo", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 1rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: background-color 160ms ease, transform 120ms var(--intro-ease);
+}
+.intro-ver .icono { width: 1rem; height: 1rem; fill: currentColor; stroke: none; }
+.intro-ver:active { transform: scale(0.97); }
+.intro-ver:focus { outline: none; }
+.intro-ver:focus-visible { outline: 2px solid var(--intro-crema); outline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) {
+  .intro-ver:hover { background: #fff; }
+}
+/* Mientras espera el gesto, solo se ven el póster y la acción (ni textos de la secuencia ni el vídeo quieto). */
+.intro[data-video="bloqueado"] .intro-paso:not(.intro-poster)[data-visible] { opacity: 0; }
+.intro[data-video="bloqueado"] .intro-video { opacity: 0; }
+
 .intro-poster.intro-paso { inset: 0; transform: scale(1.03); filter: none; }
 .intro-poster.intro-paso[data-visible] { transform: none; transition: opacity 1000ms ease, transform 1600ms var(--intro-ease); }
 
@@ -288,9 +372,52 @@ html.intro-pendiente body { opacity: 0; }
     width: auto;
   }
   .intro-frase-texto { max-width: 14ch; font-size: clamp(1.75rem, 1rem + 3.4vw, 2.5rem); }
-  .intro-cierre { bottom: calc(max(env(safe-area-inset-bottom), 1.5rem) + 1.5rem); }
+  .intro-cierre,
+  .intro-bloqueo { bottom: calc(max(env(safe-area-inset-bottom), 1.5rem) + 1.5rem); }
   .intro-titular { font-size: clamp(2.25rem, 1.2rem + 5vw, 3.25rem); }
-  .intro-cierre .intro-etiqueta { letter-spacing: 0.2em; margin-right: -0.2em; }
+  .intro-cierre .intro-etiqueta,
+  .intro-bloqueo .intro-etiqueta { letter-spacing: 0.2em; margin-right: -0.2em; }
+  .intro {
+    --poster-arriba: calc(max(env(safe-area-inset-top), 0.5rem) + 4.25rem);
+    --poster-abajo: calc(max(env(safe-area-inset-bottom), 1.5rem) + 13rem);
+    --poster-izq: 5vw;
+    --poster-der: 5vw;
+  }
+}
+
+/* ---------- Celular acostado o ventana baja: textos a la izquierda, zapatilla a la derecha ---------- */
+@media (orientation: landscape) and (max-width: 959px), (orientation: landscape) and (max-height: 500px) {
+  .intro-fondo { background: radial-gradient(ellipse 44% 64% at 68% 50%, #2c1b0e 0%, #1b1008 50%, #100904 84%); }
+  .intro-frase,
+  .intro-frase-izq,
+  .intro-frase-der {
+    left: var(--intro-margen);
+    right: auto;
+    top: auto;
+    bottom: calc(max(env(safe-area-inset-bottom), 1rem) + 1rem);
+    width: min(36vw, 22rem);
+  }
+  .intro-frase { gap: 0.75rem; }
+  .intro-frase-texto { max-width: none; font-size: clamp(1.5rem, 0.8rem + 2.4vw, 2.25rem); }
+  .intro-cierre,
+  .intro-bloqueo {
+    left: var(--intro-margen);
+    right: auto;
+    bottom: calc(max(env(safe-area-inset-bottom), 1rem) + 1rem);
+    width: min(40vw, 24rem);
+    justify-items: start;
+    padding-inline: 0;
+    text-align: left;
+  }
+  .intro-titular { font-size: clamp(1.875rem, 1rem + 3vw, 2.75rem); }
+  .intro-cierre .intro-etiqueta,
+  .intro-bloqueo .intro-etiqueta { letter-spacing: 0.2em; margin-right: 0; }
+  .intro {
+    --poster-arriba: calc(max(env(safe-area-inset-top), 0.5rem) + 3.5rem);
+    --poster-abajo: 1.25rem;
+    --poster-izq: 46vw;
+    --poster-der: 3vw;
+  }
 }
 
 /* Pantallas estrechas: la barra superior no se parte. */
@@ -309,7 +436,9 @@ html.intro-pendiente body { opacity: 0; }
   .intro[data-fase="salida"] .intro-telon { clip-path: none; opacity: 1; transition: opacity 360ms ease; }
   .intro-carga.indeterminada .intro-carga-barra span { animation-duration: 2.6s; }
   .intro-saltar:active,
-  .intro-saltar:hover .icono { transform: none; }
+  .intro-saltar:hover .icono,
+  .intro-ver:active { transform: none; }
+  .intro-video video { transition-duration: 200ms; }
 }
 
 @media (hover: hover) and (pointer: fine) {

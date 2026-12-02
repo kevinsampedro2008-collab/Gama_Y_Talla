@@ -1,0 +1,20 @@
+tesseract.js 7.0.0 (publicada el 2025-12-15), licencia Apache-2.0 (ver LICENSE.md). Los avisos de terceros que
+incluye su compilación (buffer, ieee754, regenerator-runtime, zlib.js; MIT y BSD-3-Clause) están en
+tesseract.min.js.LICENSE.txt y worker.min.js.LICENSE.txt.
+
+Origen: paquete npm tesseract.js@7.0.0, archivos dist/tesseract.min.js y dist/worker.min.js sin modificar (sin los
+.map: sus comentarios sourceMappingURL solo se piden con las herramientas de desarrollo abiertas).
+Integridad del paquete (registro npm): sha512-exPBkd+z+wM1BuMkx/Bjv43OeLBxhL5kKWsz/9JY+DXcXdiBjiAch0V49QR3oAJqCaL5qURE0vx9Eo+G5YE7mA==
+SHA-256 de tesseract.min.js: 000c27d9cd0def655f77b36c72a389c0ab13793aa31cb4d7aab56d09c0afbc7e
+SHA-256 de worker.min.js:    576b7df7e3393e137e51849357c9adb53fe7ac1bb69bfa06cf3d61520f182c6d
+
+Se sirve desde el propio sitio (sin CDN). Solo lo usa el panel privado para «Leer una captura»: admin/leer-captura.js
+añade tesseract.min.js la primera vez que se lee una captura y crea el trabajador con rutas FIJAS de este sitio
+(workerPath, corePath, langPath; sin ellas la librería usaría jsDelivr), sin trabajador en URL blob:
+(workerBlobURL: false, así basta worker-src 'self') y sin caché en IndexedDB (cacheMethod: "none"). Ninguna captura
+sale del navegador.
+
+Para actualizarlo: npm pack tesseract.js@<versión>, copiar dist/tesseract.min.js, dist/worker.min.js, sus
+.LICENSE.txt y LICENSE.md a una carpeta nueva con su versión; el núcleo debe ser la versión que pide su package.json
+(«tesseract.js-core»). Actualizar esta nota, RUTAS y MOTOR en admin/leer-captura.js y las carpetas en
+scripts/preparar-publicacion.mjs.
