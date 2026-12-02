@@ -65,14 +65,16 @@ const ARCHIVOS = [
   // Etapa 24: desplazamiento rápido de las ventanas largas y «Sugerir colores» del lote.
   'admin/desplazamiento.js', 'admin/sugerir-colores.js', 'admin/visor-foto.js',
   // Etapa 26: «Leer una captura» (OCR en el navegador con Tesseract.js, que se carga solo al usarla).
-  'admin/leer-captura.js'
+  'admin/leer-captura.js', 'admin/fotos-webp.worker.mjs'
 ];
 // Carpetas completas: el SDK del panel y three.js (con Draco), que la escena importa por import map.
 // Etapa 21: PDF.js fijado (pdf.min.mjs, su worker, licencia y nota de origen).
 // Etapa 26: Tesseract.js fijado (librería y trabajador, núcleo WebAssembly solo LSTM y el modelo español), con sus
 // licencias y nota de origen: nada se descarga de un CDN.
 const CARPETAS = ['admin/vendor/supabase-js-2.118.0', 'admin/vendor/pdfjs-dist-6.4.299', 'assets/vendor/three-0.165.0',
-  'admin/vendor/tesseract.js-7.0.0', 'admin/vendor/tesseract.js-core-7.0.0', 'admin/vendor/tessdata-spa-4.0.0_best_int'];
+  'admin/vendor/tesseract.js-7.0.0', 'admin/vendor/tesseract.js-core-7.0.0', 'admin/vendor/tessdata-spa-4.0.0_best_int', 'admin/vendor/jsquash-webp-1.5.0'];
+export const RUTA_TRABAJADOR_WEBP = '/admin/fotos-webp.worker.mjs';
+export const CSP_TRABAJADOR_WEBP = "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'";
 // Recursos versionados por contenido: [origen, plantilla del destino con {h}, referencia a reescribir].
 const VERSIONADOS = [
   ['assets/images/models/optimized/af1-model-high.glb', 'assets/images/models/optimized/af1-model-high.{h}.glb'],
@@ -191,6 +193,8 @@ export function construir({ raiz = RAIZ_REPO, salida, env = process.env } = {}) 
     '/config.js', '  Cache-Control: no-store',
     '/admin/config.js', '  Cache-Control: no-store',
     '/admin/*', '  X-Robots-Tag: noindex, nofollow', '  Referrer-Policy: no-referrer',
+    RUTA_TRABAJADOR_WEBP, `  Content-Security-Policy: ${CSP_TRABAJADOR_WEBP}`,
+    '/admin/vendor/jsquash-webp-1.5.0/codec/enc/webp_enc.wasm', '  Content-Type: application/wasm',
     ...versionados.flatMap((x) => [`/${x.ruta}`, `  Cache-Control: ${INMUTABLE}`])
   ];
   fs.writeFileSync(path.join(destino, '_headers'), `${cabeceras.join('\n')}\n`);
@@ -211,6 +215,13 @@ export function verificarPaquete(destino, versionados) {
   const problemas = [];
   const fuentes = ['index.html', 'styles.css', 'app.js', 'assets/js/catalog-intro.js', 'assets/js/catalog-intro-escena.js', 'assets/css/catalog-intro.css', 'admin/index.html', 'admin/admin.js', 'admin/editor.js', 'admin/fotos.js', 'admin/admin.css', 'admin/texto-proveedor.js', 'admin/importador.js', 'admin/separar-publicaciones.js', 'admin/borradores.js', 'admin/categorias.js', 'admin/catalogo-pdf.js', 'admin/inventario.js', 'admin/novedades.js', 'admin/leer-zip.js', 'admin/exportacion-chat.js', 'admin/importar-chat.js', 'admin/plazo.js', 'admin/desplazamiento.js', 'admin/sugerir-colores.js', 'admin/visor-foto.js', 'admin/leer-captura.js']
     .filter((f) => fs.existsSync(path.join(destino, f)));
+  const trabajadorWebp = path.join(destino, RUTA_TRABAJADOR_WEBP);
+  if (!fs.existsSync(trabajadorWebp)) problemas.push(`Falta ${RUTA_TRABAJADOR_WEBP} en el paquete.`);
+  else {
+    for (const [, ruta] of fs.readFileSync(trabajadorWebp, 'utf8').matchAll(/"([.][/]vendor[/][^"]+)"/g)) {
+      if (!fs.existsSync(path.resolve(path.dirname(trabajadorWebp), ruta))) problemas.push(`El trabajador WebP carga ${ruta} y no está en el paquete.`);
+    }
+  }
   // Etapa 21: catalogo-pdf.js carga PDF.js por import() desde su carpeta de vendor: debe estar en el paquete.
   const lectorPdf = path.join(destino, 'admin/catalogo-pdf.js');
   if (fs.existsSync(lectorPdf)) {

@@ -1,15 +1,15 @@
 /* Panel privado de Gama & Talla · etapa 16: fotografías.
  *
  * Validación y optimización EN EL NAVEGADOR antes de subir a Supabase Storage, y la subida
- * con progreso. Sin dependencias. Expone window.GamaTallaFotos.
+ * con progreso. Expone window.GamaTallaFotos.
  *
  *  - El tipo se decide por el CONTENIDO (firma de los primeros bytes), no por la extensión ni
  *    por el tipo que declara el sistema. Después el navegador debe poder decodificarla.
  *  - Se conservan las proporciones: nunca se recorta. Nunca se amplía una foto pequeña.
  *  - Un WebP que ya es adecuado (hasta 1600 px y 300 KB) se sube tal cual, sin recomprimir.
  *  - La salida se comprueba: debe ser WebP de verdad (algunos navegadores, como Safari en
- *    ciertas versiones, devuelven PNG cuando se les pide WebP). Si el navegador no sabe
- *    generar WebP, se dice; no se sube otra cosa.
+ *    ciertas versiones, devuelven PNG cuando se les pide WebP). En ese caso se carga
+ *    el codificador WebAssembly del panel en un trabajador.
  *  - Cada versión de una foto es un archivo nuevo, con nombre único: nada se sobrescribe.
  */
 (() => {
@@ -30,13 +30,18 @@
   });
   const CALIDADES = [0.86, 0.8, 0.74, 0.68];
   const BUCKET = "fotos-catalogo";
+  const RUTA_CODIFICADOR = new URL("fotos-webp.worker.mjs", document.currentScript?.src || document.baseURI);
+  let cola = Promise.resolve();
+  let nativoDevuelvePng = false;
+  let trabajador;
+  let liberarTrabajador;
 
   const kb = (bytes) => `${Math.max(1, Math.round(bytes / 1024)).toLocaleString("es-CO")} KB`;
   const mb = (bytes) => `${(bytes / (1024 * 1024)).toLocaleString("es-CO", { maximumFractionDigits: 1 })} MB`;
   const peso = (bytes) => (bytes >= 1024 * 1024 ? mb(bytes) : kb(bytes));
 
   class ErrorFoto extends Error {}
-  const fallo = (mensaje) => new ErrorFoto(mensaje);
+  const fallo = (mensaje, reintentable = false) => Object.assign(new ErrorFoto(mensaje), { reintentable });
 
   // Firma del contenido: «webp», «jpeg», «png» o null.
   async function firma(blob) {
@@ -50,8 +55,86 @@
 
   function codificar(lienzo, calidad) {
     return new Promise((resolver) => {
-      try { lienzo.toBlob((blob) => resolver(blob), "image/webp", calidad); } catch { resolver(null); }
+      const terminar = (blob) => { clearTimeout(plazo); resolver(blob); };
+      const plazo = setTimeout(() => terminar(null), 12000);
+      try { lienzo.toBlob(terminar, "image/webp", calidad); } catch { terminar(null); }
     });
+  }
+
+  async function abrirImagen(archivo) {
+    try {
+      return await createImageBitmap(archivo, { imageOrientation: "from-image" });
+    } catch {
+      // Safari con createImageBitmap ausente o con soporte parcial para ciertos JPEG.
+      const url = URL.createObjectURL(archivo);
+      try {
+        const imagen = new Image();
+        imagen.src = url;
+        await imagen.decode();
+        return imagen;
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+    }
+  }
+
+  function liberarWebp() {
+    clearTimeout(liberarTrabajador);
+    trabajador?.terminate();
+    trabajador = null;
+  }
+
+  // La cola de preparación garantiza un único trabajo activo, con un tamaño cada vez.
+  async function codificarEnTrabajador(lienzo) {
+    try {
+      const { width: ancho, height: alto } = lienzo;
+      const { data } = lienzo.getContext("2d").getImageData(0, 0, ancho, alto);
+      clearTimeout(liberarTrabajador);
+      const motor = trabajador ||= new Worker(RUTA_CODIFICADOR, { type: "module" });
+      const bytes = await new Promise((resolver, rechazar) => {
+        const terminar = (error, resultado) => {
+          clearTimeout(plazo);
+          motor.onmessage = motor.onerror = motor.onmessageerror = null;
+          if (error) rechazar(error); else resolver(resultado);
+        };
+        const error = () => terminar(new Error("Falló el codificador WebP."));
+        const plazo = setTimeout(error, 45000);
+        motor.onmessage = ({ data: resultado }) => {
+          if (resultado instanceof ArrayBuffer) terminar(null, resultado);
+          else error();
+        };
+        motor.onerror = (evento) => { evento.preventDefault(); error(); };
+        motor.onmessageerror = error;
+        try {
+          motor.postMessage({ pixeles: data, ancho, alto, calidades: CALIDADES, objetivo: LIMITES.bytesObjetivo }, [data.buffer]);
+        } catch {
+          error();
+        }
+      });
+      liberarTrabajador = setTimeout(liberarWebp, 8000);
+      const blob = new Blob([bytes], { type: "image/webp" });
+      if (await firma(blob) !== "webp") throw new Error("Firma WebP inválida.");
+      return blob;
+    } catch {
+      liberarWebp();
+      throw fallo("No pudimos convertir la foto a WebP. Puedes reintentar con la misma foto.", true);
+    }
+  }
+
+  async function codificarTamano(lienzo) {
+    if (nativoDevuelvePng) return codificarEnTrabajador(lienzo);
+    let mejor;
+    for (const calidad of CALIDADES) {
+      const blob = await codificar(lienzo, calidad);
+      const tipo = blob && await firma(blob);
+      if (tipo !== "webp") {
+        if (tipo === "png") nativoDevuelvePng = true;
+        return mejor || codificarEnTrabajador(lienzo);
+      }
+      if (!mejor || blob.size < mejor.size) mejor = blob;
+      if (mejor.size <= LIMITES.bytesObjetivo) break;
+    }
+    return mejor;
   }
 
   function dibujar(mapa, ancho, alto) {
@@ -67,7 +150,16 @@
 
   /* Valida y optimiza un archivo. Devuelve { blob, ancho, alto, pesoOriginal, pesoFinal,
      recomprimida, tipoOriginal, aviso } o lanza ErrorFoto con un mensaje para la persona. */
-  async function preparar(archivo) {
+  function preparar(archivo, { vigente = () => true } = {}) {
+    const proceso = cola.then(() => {
+      if (!vigente()) throw fallo("Se canceló la preparación de la foto.");
+      return prepararUna(archivo);
+    });
+    cola = proceso.catch(() => {});
+    return proceso;
+  }
+
+  async function prepararUna(archivo) {
     if (!(archivo instanceof Blob)) throw fallo("No es un archivo.");
     if (!archivo.size) throw fallo("El archivo está vacío.");
     if (archivo.size > LIMITES.bytesEntradaMax) throw fallo(`Pesa ${peso(archivo.size)}; el máximo es ${mb(LIMITES.bytesEntradaMax)}.`);
@@ -75,10 +167,11 @@
     if (!tipo) throw fallo("No es una foto JPEG, PNG o WebP. Lo comprobamos por su contenido, no por el nombre del archivo.");
 
     let mapa;
-    try { mapa = await createImageBitmap(archivo); } catch { mapa = null; }
+    try { mapa = await abrirImagen(archivo); } catch { mapa = null; }
     if (!mapa) throw fallo("No pudimos abrir la imagen: el archivo está dañado o este navegador no puede leerla.");
     try {
-      const { width: ancho, height: alto } = mapa;
+      const ancho = mapa.naturalWidth ?? mapa.width;
+      const alto = mapa.naturalHeight ?? mapa.height;
       if (!ancho || !alto) throw fallo("La imagen no tiene dimensiones válidas.");
       if (ancho * alto > LIMITES.megapixelesMax * 1e6) throw fallo(`Mide ${ancho}×${alto} px: es demasiado grande para procesarla aquí (máximo ${LIMITES.megapixelesMax} megapíxeles).`);
       const lado = Math.max(ancho, alto);
@@ -92,33 +185,42 @@
       // Un WebP ya adecuado se sube tal cual.
       if (tipo === "webp" && archivo.size <= LIMITES.bytesSinRecomprimir && lado <= LIMITES.ladoMaximo) return original();
 
-      let mejor = null;
-      let soporta = true;
-      // Segundo intento más pequeño solo si la foto es mayor que ese tamaño.
-      const tamanos = lado > LIMITES.ladoReducido ? [LIMITES.ladoMaximo, LIMITES.ladoReducido] : [LIMITES.ladoMaximo];
-      fuera: for (const maximo of tamanos) {
-        const escala = Math.min(1, maximo / lado);   // nunca mayor que 1: no se amplía
-        const w = Math.max(1, Math.round(ancho * escala));
-        const h = Math.max(1, Math.round(alto * escala));
-        const lienzo = dibujar(mapa, w, h);
-        for (const calidad of CALIDADES) {
-          const blob = await codificar(lienzo, calidad);
-          if (!blob || (await firma(blob)) !== "webp") { soporta = false; break fuera; }
-          if (!mejor || blob.size < mejor.blob.size) mejor = { blob, w, h };
-          if (blob.size <= LIMITES.bytesObjetivo) break fuera;
-        }
-        if (mejor && mejor.blob.size <= LIMITES.bytesFinalMax) break;
-      }
-
       const originalUtil = tipo === "webp" && lado <= LIMITES.ladoMaximo && archivo.size <= LIMITES.bytesFinalMax;
-      if (!soporta) {
-        if (originalUtil) return original("Este navegador no puede recomprimir WebP: se sube tal cual.");
-        throw fallo("Este navegador no puede generar WebP. Usa Chrome, Edge o Firefox, o sube la foto ya convertida a WebP (hasta 1600 px y 600 KB).");
+      const tamanos = lado > LIMITES.ladoReducido ? [LIMITES.ladoMaximo, LIMITES.ladoReducido] : [LIMITES.ladoMaximo];
+      let mejor = null;
+      try {
+        for (const maximo of tamanos) {
+          const escala = Math.min(1, maximo / lado);
+          const w = Math.max(1, Math.round(ancho * escala));
+          const h = Math.max(1, Math.round(alto * escala));
+          const lienzo = dibujar(mapa, w, h);
+          try {
+            const blob = await codificarTamano(lienzo);
+            if (!mejor || blob.size < mejor.blob.size) mejor = { blob, w, h };
+          } finally {
+            lienzo.width = lienzo.height = 0;
+          }
+          if (mejor.blob.size <= LIMITES.bytesFinalMax) break;
+        }
+      } catch (error) {
+        if (originalUtil) return original("No pudimos optimizar el WebP; se conserva la foto original.");
+        if (error instanceof ErrorFoto) throw error;
+        throw fallo("No pudimos preparar la foto. Puedes reintentar con la misma foto.", true);
       }
       // Recomprimir no ayudó: se conserva el WebP original, sin perder calidad.
       if (originalUtil && archivo.size <= mejor.blob.size) return original();
       if (mejor.blob.size > LIMITES.bytesFinalMax) {
         throw fallo(`Aun optimizada pesa ${peso(mejor.blob.size)}; el máximo es ${kb(LIMITES.bytesFinalMax)}. Prueba con otra foto.`);
+      }
+      try {
+        const comprobacion = await abrirImagen(mejor.blob);
+        const w = comprobacion.naturalWidth ?? comprobacion.width;
+        const h = comprobacion.naturalHeight ?? comprobacion.height;
+        comprobacion.close?.();
+        if (w !== mejor.w || h !== mejor.h) throw new Error("Dimensiones incorrectas.");
+      } catch {
+        if (originalUtil) return original("No pudimos comprobar el WebP optimizado; se conserva la foto original.");
+        throw fallo("No pudimos comprobar la foto convertida. Puedes reintentar con la misma foto.", true);
       }
       return {
         blob: mejor.blob, ancho: mejor.w, alto: mejor.h, pesoOriginal: archivo.size, pesoFinal: mejor.blob.size,

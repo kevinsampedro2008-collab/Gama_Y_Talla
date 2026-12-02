@@ -92,7 +92,7 @@
     $, nodo, boton, campo, mensaje, formatoPesos, mayus, uuid, nuevaClave, panel, fotos, texto, almacen, comun, pdf, novedades,
     lote: () => lote, ambito: () => ambitoActual, almacenOk: () => almacenOk, borradores: () => borradoresLista, ocupado: () => guardando || anadiendoPdf || Boolean(leyendoPdf),
     perfilLote, marcasConocidas, textoPublico, numero, editable, fichaNueva, colorNuevo, fichaVacia, aplicarTexto, proponerDesde, aplicarRegla, colorDe, listaNumeros: (l) => listaNumeros(l), procesarFotos,
-    abrirPdf, leerPdfs, tamano, formatoFecha: (f) => formatoFecha(f), pintar, pintarPie, repintarFicha, programar, programarGuardado, guardarBorrador,
+    abrirPdf, leerPdfs, tamano, formatoFecha: (f) => formatoFecha(f), pintar, pintarPie, repintarFicha, actualizarReintentosChat, programar, programarGuardado, guardarBorrador,
     // Etapa 24: precio del proveedor elegido en bloque (condición común) y fichas fuera de la página visible del lote.
     ventaAutomatica, guardandoLote: () => guardando, mostrarFicha: (clave) => mostrarFicha(clave), soltarRepintados: () => cancelarProgramadas("fotos-"),
     irAVista: (v, o) => irAVista(v, o)
@@ -1595,6 +1595,24 @@
     if (foto.archivoLote) info.append(nodo("p", "editor-foto-peso importador-foto-origen", `Asignada por lote · ${foto.archivoLote}`));
     const acciones = nodo("div", "editor-foto-acciones");
     const datos = { color: c.clave, foto: foto.clave };
+    if (foto.estado === "error") {
+      if (foto.archivo || fuenteFotoDelLote(c, foto)) {
+        acciones.append(boton("Reintentar foto", "foto-reprocesar", "boton boton-secundario boton-mini", datos));
+      } else if (c.captura?.blob && c.captura.fotoRef === foto.ref) {
+        info.append(nodo("p", "editor-foto-aviso", "Usa «Volver a recortar» para recuperar la foto de la captura."));
+      } else {
+        info.append(nodo("p", "editor-foto-aviso", "El archivo original ya no está disponible. Vuelve a elegir esta foto."));
+      }
+      const elegir = boton("Elegir foto de nuevo", "foto-elegir-de-nuevo", "boton boton-secundario boton-mini", datos);
+      const entrada = nodo("input");
+      entrada.id = `imp-${foto.clave}-reemplazar`;
+      entrada.hidden = true;
+      entrada.type = "file";
+      entrada.accept = "image/webp,image/jpeg,image/png";
+      entrada.dataset.archivos = c.clave;
+      entrada.dataset.reemplazar = foto.clave;
+      acciones.append(elegir, entrada);
+    }
     if (fotoLista(foto) && i > 0) {
       const b = boton("Hacer principal", "foto-principal", "boton boton-texto boton-mini", datos);
       b.setAttribute("aria-label", `Hacer principal la foto ${i + 1}`);
@@ -1774,27 +1792,75 @@
     await procesarFotos(f, c, items);
   }
 
+  function fuenteFotoDelLote(c, item) {
+    if (item.chat) return chat().fuenteFoto(c.chat?.huella, item.chat, item.identidad?.exacta);
+    if (item.identidad?.tipo !== "pdf" || !item.identidad.exacta || !lote.pdf) return null;
+    for (const { tarjetas } of lote.pdf.documentos) {
+      const t = tarjetas.find(({ foto }) => foto?.exacta === item.identidad.exacta && lote.pdf.blobs[foto.ref]);
+      if (t) return () => lote.pdf.blobs[t.foto.ref];
+    }
+    return null;
+  }
+
+  function actualizarReintentosChat(huella) {
+    for (const f of lote?.fichas || []) {
+      if (f.colores.some((c) => c.chat?.huella === huella && c.fotos.some((x) => x.chat && x.estado === "error" && !x.archivo))) {
+        reemplazarFicha(f);
+      }
+    }
+  }
+
+  function retomarFoto(f, c, item, reemplazo) {
+    if (item.estado !== "error") return;
+    if (reemplazo) {
+      limpiarSubidas(f, [item]);
+      const anterior = item.ref;
+      item.ref = uuid();
+      if (c.captura && c.captura.fotoRef === anterior) c.captura.fotoRef = item.ref;
+      for (const campo of ["identidad", "info", "objeto", "ruta", "progreso"]) delete item[campo];
+      item.archivo = reemplazo;
+      item.nombre = reemplazo.name || item.nombre;
+    }
+    const fuente = item.archivo ? null : fuenteFotoDelLote(c, item);
+    if (!item.archivo && !fuente) return;
+    item.estado = "procesando";
+    item.mensaje = "";
+    f.pendiente = null;
+    repintarFicha(f);
+    if (item.archivo) guardarBorrador({ inmediato: true });
+    procesarFotos(f, c, [item], { fuente });
+  }
+
   // Optimiza (WebP de fotos.js) unas fotos de un color, de una en una, y repinta cada una al terminar.
-  async function procesarFotos(f, c, items, { diferido = false } = {}) {
+  async function procesarFotos(f, c, items, { diferido = false, fuente = null } = {}) {
     const loteActual = lote;
     for (const item of items) {
-      if (item.quitada) continue;
+      const vigente = () => !item.quitada && lote === loteActual;
+      if (!vigente()) continue;
       try {
-        // Etapa 23: la identidad del origen se toma del archivo recibido, no del WebP que se genera después.
+        if (!item.archivo && fuente) {
+          const archivo = await fuente();
+          if (!vigente()) continue;
+          item.archivo = archivo;
+          guardarBorrador({ inmediato: true });
+        }
+        // La identidad corresponde al archivo recibido, antes de convertirlo.
         if (!item.identidad) item.identidad = await novedades().identidadDe(item.archivo);
-        item.info = await fotos().preparar(item.archivo);
-        delete item.archivo;
-        // Quitada mientras se optimizaba, o lote descartado: no vuelve a aparecer.
-        if (item.quitada || lote !== loteActual) continue;
-        item.blob = item.info.blob;
+        const info = await fotos().preparar(item.archivo, { vigente });
+        if (!vigente()) continue;
+        item.info = info;
+        item.blob = info.blob;
         item.vistaPrevia = URL.createObjectURL(item.blob);
         item.estado = "lista";
-      } catch (e) {
         delete item.archivo;
-        if (item.quitada || lote !== loteActual) continue;
+      } catch (e) {
+        if (!vigente()) continue;
         item.estado = "error";
+        if (!e?.reintentable) delete item.archivo;
         item.mensaje = e instanceof fotos().ErrorFoto ? e.message : "No pudimos procesar la foto.";
       }
+      // La ficha puede estar plegada o el importador cerrado mientras termina la preparación.
+      programarGuardado();
       // La foto pudo cambiar de ficha (agrupar o separar mientras se optimizaba).
       const propietaria = lote.fichas.find((x) => x.colores.includes(c)) || f;
       // Etapa 24: en una incorporación larga (chat), la ficha se repinta como mucho cada 150 ms (no una vez por foto).
@@ -2278,6 +2344,8 @@
     if (i === r.items.length - 1 || r.items[i + 1].fuera) bajar.setAttribute("aria-disabled", "true");
     acciones.append(subir, bajar);
     if (it.estado === "error") {
+      if (it.archivo) acciones.append(boton("Reintentar foto", "reparto-reprocesar", "boton boton-secundario boton-mini", { item: it.clave }));
+      else info.append(nodo("p", "editor-foto-aviso", "El original ya no está disponible. Elige la foto de nuevo para conservar su destino."));
       const reemplazar = nodo("label", "boton boton-secundario boton-mini importador-reparto-reemplazar", "Reemplazar");
       const archivo = nodo("input");
       archivo.type = "file";
@@ -2366,22 +2434,32 @@
         const version = it.version;
         let info = null;
         let error = "";
-        const identidad = await novedades().identidadDe(it.archivo);
-        try { info = await fotos().preparar(it.archivo); } catch (e) { error = e instanceof fotos().ErrorFoto ? e.message : "No pudimos procesar la imagen."; }
+        let reintentable = false;
+        const vigente = () => !it.quitada && it.version === version && lote === loteActual;
+        let identidad;
+        try {
+          identidad = it.identidad || await novedades().identidadDe(it.archivo);
+          info = await fotos().preparar(it.archivo, { vigente });
+        } catch (e) {
+          reintentable = Boolean(e?.reintentable);
+          error = e instanceof fotos().ErrorFoto ? e.message : "No pudimos procesar la imagen.";
+        }
         it.enCurso = false;
         // Quitada, reemplazada o lote descartado mientras se optimizaba: este resultado ya no vale.
-        if (it.quitada || it.version !== version || lote !== loteActual) continue;
-        delete it.archivo;
+        if (!vigente()) continue;
         it.identidad = identidad;
         if (info) {
+          delete it.archivo;
           it.info = info;
           it.blob = info.blob;
           it.vistaPrevia = URL.createObjectURL(info.blob);
           it.estado = "lista";
         } else {
           it.estado = "error";
+          if (!reintentable) delete it.archivo;
           it.mensaje = error;
         }
+        programarGuardado();
         // Sin perder un clic: mientras el puntero está pulsado se espera (un botón sustituido entre «pulsar» y
         // «soltar» pierde el clic en WebKit). El orden no cambia: la imagen se identifica por su clave.
         programar("reparto-repinte", repintarReparto, 0);
@@ -2389,6 +2467,7 @@
       }
     } finally {
       procesandoReparto = false;
+      if (lote !== loteActual && lote?.reparto?.items.some((it) => it.estado === "procesando")) procesarReparto();
     }
   }
 
@@ -2446,7 +2525,7 @@
     const it = itemDe(claveItem);
     if (!it || !(archivo instanceof Blob)) return;
     if (it.vistaPrevia) URL.revokeObjectURL(it.vistaPrevia);
-    Object.assign(it, { nombre: archivo.name || it.nombre, archivo, ref: uuid(), version: it.version + 1, estado: "procesando", mensaje: "", info: null, blob: null, vistaPrevia: null });
+    Object.assign(it, { nombre: archivo.name || it.nombre, archivo, ref: uuid(), version: it.version + 1, estado: "procesando", mensaje: "", info: null, identidad: null, blob: null, vistaPrevia: null });
     reparto().aplicado = false;
     reparto().estado = { texto: `Reemplazada por «${it.nombre}»: conserva su destino.`, tipo: "ok" };
     repintarReparto();
@@ -2717,7 +2796,7 @@
       exigir(!c.muestra.trim() || C.MUESTRA_HEX.test(c.muestra.trim()), c.forma === "foto" ? `imp-${c.clave}-forma-circulo` : `imp-${c.clave}-muestra`,
         `El tono del círculo de ${nombre} debe ser un hexadecimal como #E8DCC8 (o «Usar color automático»).`);
       if (c.fotos.some((x) => x.estado === "procesando")) errores.push({ campo: null, mensaje: `Espera a que terminen de procesarse las fotos de ${nombre}.` });
-      if (c.fotos.some((x) => x.estado === "error")) errores.push({ campo: `imp-${c.clave}-archivo`, mensaje: `Descarta las fotos de ${nombre} que no se pueden usar.` });
+      if (c.fotos.some((x) => x.estado === "error")) errores.push({ campo: `imp-${c.clave}-archivo`, mensaje: `Reintenta, reemplaza o quita las fotos de ${nombre} que no se pueden usar.` });
     });
     return errores;
   }
@@ -5101,7 +5180,7 @@
     const lista = [];
     const considerar = (x) => {
       if (!x?.ref) return;
-      if (x.estado === "procesando" && x.archivo) lista.push({ ref: x.ref, clase: "original", blob: x.archivo, nombre: x.nombre || "" });
+      if (["procesando", "error"].includes(x.estado) && x.archivo) lista.push({ ref: x.ref, clase: "original", blob: x.archivo, nombre: x.nombre || "" });
       else if (x.blob && ["lista", "subida", "subiendo"].includes(x.estado)) lista.push({ ref: x.ref, clase: "final", blob: x.blob, nombre: x.archivoLote || x.nombre || "" });
     };
     for (const f of l.fichas) {
@@ -5343,10 +5422,15 @@
     if (x.estado === "subiendo") x.estado = "lista";
     delete x.enCurso;
     if (guardada) return;
+    if (x.estado === "error") {
+      if (g?.clase === "original") x.archivo = g.blob;
+      if (/^Este navegador no puede generar WebP[.]/.test(x.mensaje)) x.mensaje = "La foto no se pudo convertir cuando se añadió.";
+      return;
+    }
     if (x.estado === "procesando") {
       if (g?.clase === "original") x.archivo = g.blob;
       else if (g?.clase === "final") { x.blob = g.blob; x.vistaPrevia = URL.createObjectURL(g.blob); x.estado = "lista"; }
-      else { x.estado = "error"; x.mensaje = "Se perdió el archivo al recargar mientras se optimizaba. Quítala y vuelve a añadirla."; }
+      else { x.estado = "error"; x.mensaje = "Se perdió el archivo al recargar mientras se optimizaba."; }
       return;
     }
     if (x.estado === "lista" || x.estado === "subida") {
@@ -5354,7 +5438,7 @@
       // Ya subida (de esta misma ficha y color): se ve desde Storage y no hace falta volver a subirla.
       if (x.estado === "subida" && x.ruta) { x.vistaPrevia = x.ruta; return; }
       x.estado = "error";
-      x.mensaje = "No pudimos recuperar esta foto del borrador. Quítala y vuelve a añadirla.";
+      x.mensaje = "No pudimos recuperar esta foto del borrador.";
     }
   }
   /* Convierte un registro guardado en un lote listo para usar. Las fichas que estaban «guardando» al
@@ -5413,13 +5497,16 @@
     return l;
   }
   // Retoma lo que se estaba optimizando al recargar (los originales están en el borrador).
-  function reanudarProcesos() {
+  async function reanudarProcesos() {
     if (!lote) return;
-    for (const f of lote.fichas) for (const c of f.colores) {
+    const actual = lote;
+    // También se limita la lectura de originales al recuperar un borrador con muchas fichas a la vez.
+    for (const f of actual.fichas) for (const c of f.colores) {
+      if (lote !== actual) return;
       const pendientes = c.fotos.filter((x) => x.estado === "procesando" && x.archivo);
-      if (pendientes.length) procesarFotos(f, c, pendientes);
+      if (pendientes.length) await procesarFotos(f, c, pendientes);
     }
-    if (lote.reparto?.items.some((x) => x.estado === "procesando")) procesarReparto();
+    if (lote === actual && actual.reparto?.items.some((x) => x.estado === "procesando")) procesarReparto();
   }
 
   // ------------------------------------------------------------------ dos pestañas
@@ -6139,6 +6226,15 @@
       case "orden-cancelar": cancelarOrden(); break;
       case "orden-incluir": incluirAlFinal(b.dataset.item); break;
       case "reparto-quitar": quitarDelReparto(b.dataset.item); break;
+      case "reparto-reprocesar": {
+        const it = itemDe(b.dataset.item);
+        if (it?.estado !== "error" || !it.archivo) break;
+        it.estado = "procesando";
+        it.mensaje = "";
+        repintarReparto();
+        procesarReparto();
+        break;
+      }
       case "abrir-editor": window.GamaTallaEditor?.abrir(b.dataset.producto, b); break;
       // Etapa 26: «Leer una captura» y «Volver a recortar» (abren su ventana; nada cambia hasta «Usar en esta ficha»).
       case "captura-leer": case "captura-recortar": {
@@ -6148,6 +6244,14 @@
       }
       case "comprobar": if (f) comprobar(f); break;
       case "ficha-reintentar": if (f && editable(f)) guardarLote(f); break;
+      case "foto-reprocesar": case "foto-elegir-de-nuevo": {
+        const ref = colorDe(b.dataset.color);
+        const item = ref?.color.fotos.find((x) => x.clave === b.dataset.foto);
+        if (!item || !editable(ref.ficha) || item.estado !== "error") break;
+        if (accion === "foto-reprocesar") retomarFoto(ref.ficha, ref.color, item);
+        else document.getElementById(`imp-${item.clave}-reemplazar`)?.click();
+        break;
+      }
       case "foto-principal": case "foto-quitar": {
         const ref = colorDe(b.dataset.color);
         if (!ref || !editable(ref.ficha)) break;
@@ -6398,7 +6502,14 @@
     const archivos = [...(n.files || [])];
     n.value = "";
     const ref = colorDe(n.dataset.archivos);
-    if (ref && archivos.length && editable(ref.ficha)) { ref.ficha.pendiente = null; agregarArchivos(ref.ficha, ref.color, archivos); }
+    if (!ref || !archivos.length || !editable(ref.ficha) || guardando) return;
+    if (n.dataset.reemplazar) {
+      const item = ref.color.fotos.find((x) => x.clave === n.dataset.reemplazar);
+      if (item) retomarFoto(ref.ficha, ref.color, item, archivos[0]);
+      return;
+    }
+    ref.ficha.pendiente = null;
+    agregarArchivos(ref.ficha, ref.color, archivos);
   }
 
   /* Repintados diferidos (al escribir). Mientras el puntero está pulsado dentro del importador se

@@ -29,6 +29,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { CSP_TRABAJADOR_WEBP, RUTA_TRABAJADOR_WEBP } from './preparar-publicacion.mjs';
 
 const RAIZ = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const BUCKET = 'fotos-catalogo';
@@ -36,7 +37,7 @@ const NOMBRE_ADMIN = 'Administración ficticia · prueba manual';
 const TIPOS = {
   '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
   '.css': 'text/css; charset=utf-8', '.json': 'application/json; charset=utf-8', '.svg': 'image/svg+xml', '.webp': 'image/webp',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.ico': 'image/x-icon'
+  '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.glb': 'model/gltf-binary', '.woff2': 'font/woff2', '.ico': 'image/x-icon', '.wasm': 'application/wasm'
 };
 // Nunca se sirve: secretos, pruebas, respaldos, herramientas ni las configuraciones reales.
 const PROHIBIDO = /^\/(\.git|\.claude|node_modules|supabase|scripts|tests|respaldo|references|test-results|playwright-report|dist|\.env)(\/|$)|^\/(package(-lock)?\.json|README\.md|CLAUDE\.md|skills-lock\.json|playwright\.config\.js)$|(^|\/)\.env/;
@@ -152,7 +153,8 @@ function servir(e, puerto) {
       if (!error && info.isDirectory()) { respuesta.writeHead(301, { Location: `${ruta}/` }); return respuesta.end(); }
       if (error || !info.isFile()) return fallo(404);
       const ext = path.extname(archivo).toLowerCase();
-      respuesta.writeHead(200, { 'Content-Type': TIPOS[ext] || 'application/octet-stream', 'Content-Length': info.size, 'Cache-Control': 'no-store' });
+      const csp = ruta === RUTA_TRABAJADOR_WEBP ? { 'Content-Security-Policy': CSP_TRABAJADOR_WEBP } : {};
+      respuesta.writeHead(200, { 'Content-Type': TIPOS[ext] || 'application/octet-stream', 'Content-Length': info.size, 'Cache-Control': 'no-store', ...csp });
       if (peticion.method === 'HEAD') return respuesta.end();
       fs.createReadStream(archivo).pipe(respuesta);
     });

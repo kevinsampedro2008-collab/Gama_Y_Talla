@@ -1095,6 +1095,7 @@
       reemplazo.append(nodo("span", "", "Reemplazar"), input);
       acciones.append(reemplazo);
     }
+    if (f.estado === "error" && f.archivo) acciones.append(boton("Reintentar foto", "foto-reprocesar", "boton boton-secundario boton-mini", datos));
     if (f.estado === "error" && f.reintentable) acciones.append(boton("Reintentar subida", "foto-reintentar", "boton boton-secundario boton-mini", datos));
     // «Quitar foto» en cualquier estado (también mientras se optimiza o se sube): una respuesta
     // tardía de una foto quitada no la vuelve a mostrar.
@@ -1864,30 +1865,33 @@
     } else v.fotos.push(...items);
     repintarFotos(v);
     // De una en una: menos memoria y un progreso claro.
-    for (const item of items) {
-      if (item.quitada) continue;
-      try {
-        item.info = await fotos().preparar(item.archivo);
-      } catch (e) {
-        if (item.quitada) continue;
-        item.estado = "error";
-        item.reintentable = false;
-        item.mensaje = e instanceof fotos().ErrorFoto ? e.message : "No pudimos procesar la foto.";
-        if (ed === formulario) repintarFotos(v);
-        continue;
-      }
-      delete item.archivo;
-      // Quitada mientras se optimizaba, o formulario cerrado: no se sube nada.
-      if (item.quitada || (ed !== formulario && borrador !== formulario)) continue;
-      item.blob = item.info.blob;
-      item.vistaPrevia = URL.createObjectURL(item.blob);
-      item.objeto = fotos().nombreObjeto(formulario.id, v.id);
-      await subirFoto(v, item);
-    }
+    for (const item of items) await prepararFoto(v, item, formulario);
   }
 
-  async function subirFoto(v, item) {
-    const formulario = ed || borrador;
+  async function prepararFoto(v, item, formulario) {
+    const vigente = () => !item.quitada && (ed === formulario || borrador === formulario);
+    if (!vigente()) return;
+    try {
+      const info = await fotos().preparar(item.archivo, { vigente });
+      if (!vigente()) return;
+      item.info = info;
+    } catch (e) {
+      if (!vigente()) return;
+      item.estado = "error";
+      item.reintentable = false;
+      if (!e?.reintentable) delete item.archivo;
+      item.mensaje = e instanceof fotos().ErrorFoto ? e.message : "No pudimos procesar la foto.";
+      if (ed === formulario) repintarFotos(v);
+      return;
+    }
+    delete item.archivo;
+    item.blob = item.info.blob;
+    item.vistaPrevia = URL.createObjectURL(item.blob);
+    item.objeto = fotos().nombreObjeto(formulario.id, v.id);
+    await subirFoto(v, item, formulario);
+  }
+
+  async function subirFoto(v, item, formulario = ed || borrador) {
     item.estado = "subiendo";
     item.progreso = 0;
     item.mensaje = "";
@@ -2205,6 +2209,15 @@
         // Si era la principal, la siguiente pasa a serlo (y a ser la miniatura del selector).
         const siguiente = v.fotos[Math.min(i, v.fotos.length - 1)];
         repintarFotos(v, siguiente ? `[data-clave="${siguiente.clave}"] [data-editor="foto-quitar"]` : `#ed-v-${v.id}-archivo`);
+        break;
+      }
+      case "foto-reprocesar": {
+        const f = v.fotos.find((x) => x.clave === objetivo.dataset.clave);
+        if (f?.estado !== "error" || !f.archivo) break;
+        f.estado = "procesando";
+        f.mensaje = "";
+        repintarFotos(v);
+        prepararFoto(v, f, ed);
         break;
       }
       case "foto-reintentar": {

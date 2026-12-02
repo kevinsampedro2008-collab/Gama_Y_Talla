@@ -383,7 +383,7 @@ test('archivos no válidos: se rechazan por su contenido y no se sube nada', asy
   expect(await objetosDe(p.id)).toHaveLength(0);
 });
 
-test('navegador que no genera WebP: no se sube otra cosa; un WebP adecuado sí, sin recomprimir', async ({ page }) => {
+test('navegador que devuelve PNG: el trabajador prepara WebP y un WebP adecuado se conserva', async ({ page }) => {
   // Simula un navegador que, al pedirle WebP, devuelve PNG (como algunos Safari).
   await page.addInitScript(() => {
     const original = HTMLCanvasElement.prototype.toBlob;
@@ -395,17 +395,14 @@ test('navegador que no genera WebP: no se sube otra cosa; un WebP adecuado sí, 
   await rellenarColor(page, 0, { nombre: 'Café', precio: '120000', tallas: ['41'] });
   await subirFotos(page, 0, [fotos.png, fotos.adecuada]);
   const items = color(page, 0).locator('.editor-foto');
-  await expect(items.nth(0).locator('.editor-foto-mensaje')).toContainText('Este navegador no puede generar WebP');
-  await esperarFotosListas(page, 0, 1);
+  await esperarFotosListas(page, 0, 2);
   await expect(items.nth(1).locator('.editor-foto-peso')).toContainText('(sin recomprimir)');
-  await items.nth(0).getByRole('button', { name: /^Quitar la foto 1 / }).click();
   await editor(page).getByRole('button', { name: 'Guardar oculta' }).click();
   await expect(resultado(page)).toContainText('Guardado.');
   const [p] = await productosDePrueba();
   const objetos = await objetosDe(p.id);
-  expect(objetos).toHaveLength(1);
-  expect(objetos[0].tipo).toBe('image/webp');
-  expect(objetos[0].bytes, 'el WebP adecuado se subió tal cual').toBe(fs.statSync(fotos.adecuada).size);
+  expect(objetos.map((x) => x.tipo)).toEqual(['image/webp', 'image/webp']);
+  expect(objetos.map((x) => x.bytes), 'el WebP adecuado se subió tal cual').toContain(fs.statSync(fotos.adecuada).size);
 });
 
 test('fallos de subida: sin confirmación no se guarda la referencia; reintentar no duplica', async ({ page }) => {

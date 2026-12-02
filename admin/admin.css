@@ -2171,6 +2171,8 @@ li.importador-pdf-candidato { grid-template-columns: 4rem minmax(0, 1fr); }
 
 /* Barra: «Más acciones» solo en pantallas estrechas (en escritorio las acciones van en línea). */
 .importador-chat-barra-menu { display: none; }
+.importador-chat-barra-mas > .importador-chat-clasificar { min-height: 2.75rem; max-width: 100%; white-space: normal; text-align: left; }
+.importador-chat-barra-texto.importador-chat-barra-clasificacion { white-space: normal; overflow: visible; }
 .importador-chat-barra { position: relative; }
 .importador-chat-barra-mas { -webkit-mask-image: none; mask-image: none; padding-right: 0; flex-wrap: wrap; overflow: visible; }
 @media (max-width: 599px) {
@@ -2180,6 +2182,7 @@ li.importador-pdf-candidato { grid-template-columns: 4rem minmax(0, 1fr); }
   .importador-chat-barra-mas {
     display: none; position: absolute; left: var(--e-2); right: var(--e-2); bottom: calc(100% + var(--e-1)); z-index: 5;
     flex-direction: column; align-items: stretch; gap: var(--e-1); padding: var(--e-2);
+    max-height: 55vh; max-height: 55dvh; overflow-y: auto; overscroll-behavior: contain;
     border: 1px solid var(--linea-fuerte); border-radius: var(--radio-tarjeta); background: var(--superficie);
     box-shadow: 0 12px 24px -12px rgb(20 20 20 / 0.35);
   }

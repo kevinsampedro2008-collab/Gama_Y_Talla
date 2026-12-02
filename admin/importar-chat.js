@@ -47,7 +47,7 @@
     const transitorio = (l) => ({ lote: l, listo: false, preparando: false, error: "", lectura: null, mensajes: [], porId: new Map(), piezas: new Map(), descriptivos: new Set(), claves: new Map(),
       fuentes: new Map(), version: 0, indice: null, indiceV: -1, leyendo: null, comprobando: null, anadiendo: null, fotos: new Set(), grupos: new Set(), pregunta: null,
       // Publicación junto a la que se trabajaba (para conservar su lugar al repintar), aviso de la barra y último resultado.
-      ancla: "", aviso: "", resultado: null });
+      ancla: "", aviso: "", avisoClasificacion: "", resultado: null });
     let T = transitorio(null);
     /* archivo → { url, fuente }: la miniatura vale solo para la fuente con la que se leyó. Los identificadores (a1, a2…)
        se reutilizan al abrir otra exportación; la fuente (la función que abre ESE archivo) es lo que los distingue. */
@@ -306,7 +306,11 @@
         r.distintos.length ? `Con el mismo nombre y otro contenido que el revisado (no se usan sin elegirlos): ${r.distintos.slice(0, 5).join(", ")}${r.distintos.length > 5 ? "…" : ""}.` : ""].filter(Boolean);
       mensaje(partes.join(" ") || "No había nada nuevo entre los archivos elegidos.", r.distintos.length ? "aviso" : "ok");
       ctx.guardarBorrador();
-      comprobarFotos();
+      comprobarFotos().finally(() => {
+        if (c() === st && (r.conectados || r.nuevos)) {
+          ctx.programar("reintentos-fotos-chat", () => ctx.actualizarReintentosChat(st.huella), 0);
+        }
+      });
     }
 
     // ------------------------------------------------------------------ preparar mensajes y grupos
@@ -1093,13 +1097,17 @@
       barra.setAttribute("aria-label", "Acciones de la revisión del chat");
       // Una fila: qué hay (o el último aviso), la selección para gestionar y «Añadir al lote (N)».
       const incluidas = k.filas.filter((x) => x.g.incluir && !x.hecho).length;
-      const elegidas = [...T.grupos].filter((id) => filas.some((x) => x.g.id === id)).length;
+      const elegidas = filas.reduce((n, x) => n + Number(T.grupos.has(x.g.id)), 0);
       const sel = elegidas ? seleccionActual(k) : null;
       const cuenta = sel
         ? `${plural(sel.filas.length, "seleccionada", "seleccionadas")} · ${plural(sel.listas.length, "lista", "listas")} · ${plural(sel.pendientes.length, "pendiente", "pendientes")} · ${sel.hechas.length} ya ${sel.hechas.length === 1 ? "incorporada" : "incorporadas"}${sel.listas.length ? ` → ${resultadoDe(sel.listas)}` : ""}`
         : `${plural(incluidas, "incluida", "incluidas")} en el lote${k.bloqueados.length ? ` · ${k.bloqueados.length} por decidir (${k.bloqueados.slice(0, 4).map((x) => numeroG(x.g)).join(", ")}${k.bloqueados.length > 4 ? "…" : ""})` : ""}`;
       const texto = nodo("p", `importador-chat-barra-texto${T.aviso || T.resultado ? " importador-chat-barra-aviso" : ""}`, T.aviso || T.resultado?.texto || cuenta);
       texto.id = "imp-chat-barra-estado";
+      if (T.aviso && T.aviso === T.avisoClasificacion) {
+        texto.classList.add("importador-chat-barra-clasificacion");
+        texto.tabIndex = -1;
+      }
       texto.setAttribute("role", "status");
       if (T.aviso || T.resultado) texto.title = cuenta;
       barra.append(texto);
@@ -1115,6 +1123,12 @@
       if (st.deshacer.length) barra.append(boton("Deshacer la eliminación", "chat-deshacer", "boton boton-texto boton-mini"));
       // Con selección, la acción principal añade SOLO las seleccionadas listas (las marcas «Incluir» de otras no cuentan).
       if (sel) {
+        for (const [rol, etiqueta] of ROLES.slice(0, 2)) {
+          const clasificar = boton(etiqueta, "chat-sel-roles", "boton boton-secundario boton-mini importador-chat-clasificar", { rol });
+          clasificar.setAttribute("aria-label", `${etiqueta} en cada publicación seleccionada`);
+          clasificar.disabled = Boolean(T.leyendo || T.comprobando || T.anadiendo);
+          barra.append(clasificar);
+        }
         const b = largoCorto(boton(`Añadir seleccionadas listas (${sel.listas.length})`, "chat-anadir-seleccion", "boton boton-principal boton-compacto"), "Añadir ", "seleccionadas ", `listas (${sel.listas.length})`);
         b.id = "imp-chat-anadir-seleccion";
         barra.classList.add("con-seleccion");
@@ -1147,6 +1161,7 @@
       if (todo) todo.classList.add("importador-chat-barra-todo");
       if (mas.childElementCount) {
         const menu = boton(`Más acciones (${mas.childElementCount})`, "chat-barra-menu", "boton boton-secundario boton-mini importador-chat-barra-menu");
+        if (barra.classList.contains("con-seleccion")) menu.setAttribute("aria-label", "Más acciones para las publicaciones seleccionadas");
         menu.setAttribute("aria-expanded", String(Boolean(T.menuBarra)));
         menu.setAttribute("aria-controls", mas.id);
         barra.insertBefore(menu, principal);
@@ -1829,8 +1844,8 @@
     function pintarPiezas(r) {
       const { g } = r;
       const marco = nodo("div", "importador-chat-galeria");
-      const usables = g.piezas.filter((x) => x.rol !== "fuera");
-      if (usables.length > 1 && g.relacion.modo !== "foto") {
+      const adicionales = fotosAdicionales(g).length;
+      if (adicionales && g.relacion.modo !== "foto") {
         const fila = nodo("div", "importador-chat-acciones");
         fila.append(nodo("strong", "", "Las demás fotos, todas a la vez:"), ...ROLES.slice(0, 3).map(([v, t]) => boton(t, "chat-roles", "boton boton-secundario boton-mini", { grupo: g.id, rol: v })));
         marco.append(fila);
@@ -1860,7 +1875,7 @@
           li.append(f);
         }
         if (x.rol === "fuera") li.append(nodo("p", "importador-chat-dato", "No corresponde: no se añade."), boton("Volver a incluirla", "chat-rol", "boton boton-texto boton-mini", { pieza: x.id, rol: "" }));
-        else if (primera) { primera = false; li.append(nodo("p", "importador-chat-dato importador-chat-principal", usables.length > 1 ? "Primera: abre la zapatilla y es su principal." : "")); li.append(boton("No corresponde", "chat-rol", "boton boton-texto boton-mini", { pieza: x.id, rol: "fuera" })); }
+        else if (primera) { primera = false; li.append(nodo("p", "importador-chat-dato importador-chat-principal", adicionales ? "Primera: abre la zapatilla y es su principal." : "")); li.append(boton("No corresponde", "chat-rol", "boton boton-texto boton-mini", { pieza: x.id, rol: "fuera" })); }
         else if (g.relacion.modo === "foto") li.append(nodo("p", "importador-chat-dato", "Otra foto del mismo color."), boton("No corresponde", "chat-rol", "boton boton-texto boton-mini", { pieza: x.id, rol: "fuera" }));
         else {
           const f = nodo("fieldset", `editor-opciones importador-chat-rol${x.rol ? "" : " es-revisar"}`);
@@ -1999,6 +2014,42 @@
     }
 
     // ------------------------------------------------------------------ correcciones
+    const fotosAdicionales = (g) => g.piezas.filter((x) => x.rol !== "fuera").slice(1);
+
+    function cambiarRolAdicional(piezas, rol) {
+      let cambiadas = 0;
+      for (const pieza of piezas) {
+        if (pieza.rol === rol) continue;
+        pieza.rol = rol;
+        cambiadas += 1;
+      }
+      return cambiadas;
+    }
+
+    function clasificarSeleccion(rol) {
+      if (!["foto", "color"].includes(rol) || T.leyendo || T.comprobando || T.anadiendo) return;
+      let actualizadas = 0, fotos = 0, incorporadas = 0, sinAdicionales = 0, iguales = 0, asociadas = 0;
+      for (const { g, hecho } of resumen().filas.filter((x) => T.grupos.has(x.g.id) && enVista(x, c().vista))) {
+        if (hecho) { incorporadas += 1; continue; }
+        if (g.relacion.modo === "foto") { asociadas += 1; continue; }
+        const piezas = fotosAdicionales(g);
+        if (!piezas.length) { sinAdicionales += 1; continue; }
+        const cambiadas = cambiarRolAdicional(piezas, rol);
+        if (!cambiadas) { iguales += 1; continue; }
+        actualizadas += 1;
+        fotos += cambiadas;
+      }
+      const omitidas = [
+        incorporadas && `${incorporadas} ya en el lote`,
+        sinAdicionales && `${sinAdicionales} sin fotos adicionales`,
+        iguales && `${iguales} con la misma clasificación`,
+        asociadas && `${asociadas} asociadas como fotos a otra publicación`
+      ].filter(Boolean);
+      T.aviso = T.avisoClasificacion = `${plural(actualizadas, "publicación actualizada", "publicaciones actualizadas")} · ${plural(fotos, "foto modificada", "fotos modificadas")}.${omitidas.length ? ` Se omitieron ${omitidas.join(", ")}.` : ""}`;
+      repintar();
+      document.getElementById("imp-chat-barra-estado")?.focus({ preventScroll: true });
+    }
+
     const grupoDePieza = (id) => c().grupos.find((g) => g.piezas.some((x) => x.id === id)) || null;
     function sacar(ids) {
       const s = new Set(ids);
@@ -2640,7 +2691,8 @@
         case "chat-propuesta-si": if (g) confirmarPropuesta(g); break;
         case "chat-propuesta-no": if (g) { g.propuesta = null; tras(`imp-chat-${g.id}-titulo`); } break;
         case "chat-fuera": if (g) { g.fuera = b.dataset.valor; tras(`imp-chat-${g.id}-titulo`); } break;
-        case "chat-roles": if (g) { g.piezas.filter((x) => x.rol !== "fuera").slice(1).forEach((x) => { x.rol = b.dataset.rol; }); tras(`imp-chat-${g.id}-titulo`); } break;
+        case "chat-roles": if (g) { cambiarRolAdicional(fotosAdicionales(g), b.dataset.rol); tras(`imp-chat-${g.id}-titulo`); } break;
+        case "chat-sel-roles": if (!inactivo) clasificarSeleccion(b.dataset.rol); break;
         case "chat-rol": { const d = grupoDePieza(b.dataset.pieza); const x = d?.piezas.find((y) => y.id === b.dataset.pieza); if (x) { x.rol = b.dataset.rol; tras(`imp-chat-${d.id}-titulo`); } break; }
         case "chat-primera": { const d = grupoDePieza(b.dataset.pieza); if (d) { const x = d.piezas.find((y) => y.id === b.dataset.pieza); const antes = d.piezas.find((y) => y.rol !== "fuera"); if (antes !== x && x.rol === "foto" && !antes.rol) antes.rol = "foto"; d.piezas = [x, ...d.piezas.filter((y) => y !== x)]; tras(`imp-chat-${d.id}-titulo`); } break; }
         case "chat-sel-separar": separarElegidas(); break;
@@ -2848,8 +2900,22 @@
       mensaje(`Precio del proveedor elegido en ${plural(x.colores.length, "color", "colores")} con la condición «${x.condicion}», cada uno con el suyo: ${x.colores.map((color) => ctx.formatoPesos(color.chat.costes[0].importe)).join(" · ")}. Cuenta como elegido a mano.`, "ok");
       ctx.programarGuardado();
     }
-    // Aviso en la ficha: fotos del chat que faltan por añadir o que no venían en la exportación.
-    // Claves de las fotos del chat que ahora tienen su archivo: separan «no cabe» de «no estaba en la exportación».
+    // Recupera el archivo de una foto del lote si su exportación sigue conectada.
+    function fuenteFoto(huella, clave, exacta) {
+      if (!clave || !huella || T.lote !== lote() || c()?.huella !== huella) return null;
+      for (const p of T.piezas.values()) {
+        if (!T.claves.has(p.m.id) || clavePieza(p) !== clave || !disponible(p)) continue;
+        const { archivo } = estadoPieza(p);
+        if (exacta && archivo.exacta && archivo.exacta !== exacta) return null;
+        return async () => {
+          const blob = await contenido(archivo, { maximo: maximoFoto() });
+          if (exacta && archivo.exacta !== exacta) throw new (ctx.fotos().ErrorFoto)("El archivo disponible es distinto del original del lote. Elige la foto de nuevo.");
+          return blob;
+        };
+      }
+      return null;
+    }
+    // Claves con un archivo disponible: separan «no cabe» de «no estaba en la exportación».
     function clavesConArchivo() {
       const claves = new Set();
       if (T.lote === lote()) for (const p of T.piezas.values()) if (T.claves.has(p.m.id) && disponible(p)) claves.add(clavePieza(p));
@@ -2886,7 +2952,7 @@
     function alAlternar(d) { if (d?.id === "imp-chat-modelos") T.modelosAbierto = d.open; }
     // Las equivalencias cambiaron fuera de la revisión (p. ej. al importar la memoria): se vuelven a leer.
     function recargarEquivalencias() { equiv.ambito = undefined; asegurarEquivalencias(); }
-    return Object.freeze({ alAlternar, pintarCondicionFicha, recargarEquivalencias, abierto, abrir, cargar, pintar, repintar, ocupado, alClic, alEscribir, alResultado, alLeerTexto, pendientes, fotosPendientes, normalizar, restaurarFotos, adaptar, pintarNotaColor, erroresFicha, alCambiarFotos, pintarBarraPie, sincronizar, soltar });
+    return Object.freeze({ alAlternar, pintarCondicionFicha, recargarEquivalencias, abierto, abrir, cargar, pintar, repintar, ocupado, alClic, alEscribir, alResultado, alLeerTexto, pendientes, fotosPendientes, normalizar, restaurarFotos, adaptar, pintarNotaColor, fuenteFoto, erroresFicha, alCambiarFotos, pintarBarraPie, sincronizar, soltar });
   }
 
   window.GamaTallaImportarChat = Object.freeze({ crear });
