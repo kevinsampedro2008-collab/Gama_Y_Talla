@@ -84,8 +84,10 @@ archivos; PNG, JPEG o WebP, hasta 15 MB y 40 megapíxeles) → leer su texto y p
   ficha (se guarda en `referencia_proveedor`, privada).
 - **Recorte.** Se propone el rectángulo de la foto (par completo, en su proporción, sin el mensaje); se ajusta con
   tiradores de 44 px o con un control por borde, con vista previa. Se recorta del original (orientación corregida, sin
-  filtros) y entra por `fotos.js` como cualquier foto. No se acepta un recorte que es la captura entera o que pisa el
-  mensaje; «No añadir la foto» usa solo los datos.
+  filtros) y entra por `fotos.js` como cualquier foto. No se acepta un recorte que es la captura entera ni uno por debajo
+  del lado mínimo de `fotos.js`. Si se detecta texto dentro del recorte **solo se avisa** («El recorte podría incluir
+  texto. Revisa la vista previa antes de usarlo»): los logos, las etiquetas y las palabras impresas en la zapatilla o en
+  su caja son parte legítima de la foto, y la imagen nunca se retoca. «No añadir la foto» usa solo los datos.
 - **Protecciones.** Turno y contexto (lote, ficha, color, perfil del proveedor, sesión): una lectura tardía o detenida no
   entrega nada; si la ficha cambió mientras se revisaba, no se aplica sin volver a revisar; un doble clic aplica una vez;
   mientras se guarda el lote, «Usar en esta ficha» espera. Cancelar o Escape no cambia nada.
@@ -98,6 +100,10 @@ archivos; PNG, JPEG o WebP, hasta 15 MB y 40 megapíxeles) → leer su texto y p
   de cada línea es la de las palabras que quedan.
   «Karl Lagerfeld» está en el diccionario de marcas. Si «Usar en esta ficha» no puede aplicar, el botón aparece desactivado
   y el motivo va en el pie, junto a él, con «Ajustar el recorte» y «No añadir la foto».
+- **Cierre de la guía (tienda).** Los títulos ocultos (`caption.sr-only`) de las tablas de la guía son absolutos: sin un
+  contexto propio se referían a `.modal-caja`, desbordaban el panel entero y «Ver también las guías del proveedor» sacaba
+  de la pantalla la cabecera y su «X». `.guia-cuerpo` lleva `position: relative` y los mantiene dentro del cuerpo
+  desplazable (`styles.css`). Los textos accesibles, las tablas y el diseño no cambian.
 - **Texto de color (corrección 2).** El color NO basta para quitar una región: un mensaje en azul, rojo, verde u otro color
   es información (marca, modelo, tallas, precio) y se lee entero. Una región solo es un adorno si es de color, casi
   cuadrada y además un dibujo: con varios tonos en su interior (los emojis sombreados) o mucho más alta que las letras de su

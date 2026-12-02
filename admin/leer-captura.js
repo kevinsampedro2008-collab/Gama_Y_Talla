@@ -33,7 +33,9 @@
  *  - Se propone el rectángulo de la foto (sin el mensaje ni el marco), con el par completo y su proporción; se ajusta con
  *    los tiradores o con los controles de cada borde. La foto se recorta del original (con la orientación corregida y sin
  *    filtros) y entra por el procesamiento de siempre (fotos.js: WebP, peso, orden y límites). La captura completa NUNCA
- *    se añade como foto: un recorte que ocupa (casi) toda la captura o que incluye texto del mensaje no se acepta.
+ *    se añade como foto: no se acepta un recorte que ocupa (casi) toda la captura ni uno por debajo del lado mínimo. Si se
+ *    detecta texto dentro del recorte solo se AVISA (los logos y las etiquetas de la zapatilla o de su caja son parte de
+ *    la foto): quien revisa ve la vista previa y decide.
  *  - La captura original se guarda en el borrador local (no en Supabase) para volver a recortarla.
  */
 (() => {
@@ -885,15 +887,26 @@
     }
 
     // ---------------------------------------------------------- revisión: el recorte
+    /* Etapa 26 (corrección 3): el texto detectado dentro del recorte AVISA, no impide aplicar. Los logos, las etiquetas y
+       las palabras impresas en la zapatilla o en su caja son parte legítima de la foto, y la detección no las distingue del
+       mensaje con seguridad: decidir es de quien revisa, que ve la vista previa. Siguen impidiendo aplicar solo las dos
+       cosas que no son una foto de catálogo: la captura completa y un recorte por debajo del lado mínimo de fotos.js.
+       Devuelve { causa (corta, para el pie), bloqueo (explicación), aviso }. */
     function validarRecorte() {
       const r = s.recorte; const a = s.archivo;
-      if (!r || !a) return { bloqueo: "", aviso: "" };
+      if (!r || !a) return { causa: "", bloqueo: "", aviso: "" };
       const L = ctx.limitesFotos();
-      if ((r.ancho * r.alto) / (a.ancho * a.alto) >= LIMITES.areaCapturaCompleta) return { causa: "El recorte ocupa toda la captura.", bloqueo: "El recorte ocupa toda la captura: ajústalo a la foto de la zapatilla. La captura completa no se añade como foto." };
+      if ((r.ancho * r.alto) / (a.ancho * a.alto) >= LIMITES.areaCapturaCompleta) {
+        return { causa: "El recorte ocupa toda la captura.", bloqueo: "El recorte ocupa toda la captura: ajústalo a la foto de la zapatilla. La captura completa no se añade como foto.", aviso: "" };
+      }
+      if (Math.max(r.ancho, r.alto) < L.ladoMinimo) {
+        return { causa: `El recorte es demasiado pequeño (${r.ancho}×${r.alto} px; mínimo ${L.ladoMinimo} px en su lado mayor).`, bloqueo: `El recorte mide ${r.ancho}×${r.alto} px: una foto del catálogo necesita al menos ${L.ladoMinimo} px en su lado mayor (no se amplían fotos pequeñas).`, aviso: "" };
+      }
       const pisa = s.cajasMensaje.some((b) => b.x0 < r.x + r.ancho && b.x1 > r.x && b.y0 < r.y + r.alto && b.y1 > r.y);
-      if (pisa) return { causa: "El recorte incluye texto del mensaje.", bloqueo: "El recorte incluye texto del mensaje: ajústalo para dejar solo la foto." };
-      if (Math.max(r.ancho, r.alto) < L.ladoMinimo) return { causa: `El recorte es demasiado pequeño (${r.ancho}×${r.alto} px; mínimo ${L.ladoMinimo} px en su lado mayor).`, bloqueo: `El recorte mide ${r.ancho}×${r.alto} px: una foto del catálogo necesita al menos ${L.ladoMinimo} px en su lado mayor (no se amplían fotos pequeñas).` };
-      return { bloqueo: "", aviso: Math.max(r.ancho, r.alto) < L.ladoPequeno ? `El recorte mide ${r.ancho}×${r.alto} px: se verá con poca nitidez en pantallas grandes.` : "" };
+      const avisos = [];
+      if (pisa) avisos.push("El recorte podría incluir texto. Revisa la vista previa antes de usarlo.");
+      if (Math.max(r.ancho, r.alto) < L.ladoPequeno) avisos.push(`El recorte mide ${r.ancho}×${r.alto} px: se verá con poca nitidez en pantallas grandes.`);
+      return { causa: "", bloqueo: "", aviso: avisos.join(" ") };
     }
     function fijarBorde(borde, valor) {
       const r = { ...s.recorte }; const a = s.archivo; const m = LIMITES.recorteMinimo;

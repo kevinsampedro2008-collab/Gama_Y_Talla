@@ -5,7 +5,7 @@
  *     «al por mayor», Ref1495 dentro de la foto, dirección omitida y el recorte del par completo, sin el mensaje.
  *  2. Aplicar: el precio condicionado no se toma solo, el de venta no cambia, la foto entra por fotos.js (WebP, sin la
  *     captura completa) y la captura original queda en el borrador.
- *  3. Recorte a mano (tiradores y controles), recorte que pisa el mensaje o que es la captura entera: no se acepta.
+ *  3. Recorte a mano (tiradores y controles); el que pisa el mensaje avisa y deja aplicar, la captura entera no se acepta.
  *  4. Imagen sin texto y texto ilegible: se dice, y se puede escribir el texto a mano.
  *  5. Campos ya escritos: se conservan por omisión; «Usar lo leído» los cambia. Lo que la captura no trae no se borra.
  *  6. Cancelar, detener, respuesta tardía (retenida), la ficha que cambia, doble clic y el bloqueo del guardado.
@@ -117,17 +117,18 @@ test('captura ficticia: datos, recorte ajustado a mano y recortes que no se acep
   const tras = await recorteActual(page);
   expect(Math.abs(tras.abajo - (p.abajo - 60))).toBeLessThanOrEqual(3);
   await expect(v.locator('#leer-captura-previa-pie')).toContainText(`${tras.derecha - tras.izquierda}×${tras.abajo - tras.arriba} px`);
-  // Con el control del borde inferior, hasta pisar el mensaje: no se acepta.
+  // Con el control del borde inferior, hasta pisar el mensaje: avisa y SIGUE pudiéndose aplicar (corrección 3).
   if (!(await v.locator('#leer-captura-fino').evaluate((d) => d.open))) await v.locator('#leer-captura-fino > summary').click();
   await v.locator('#leer-captura-borde-abajo').fill('600');
-  await expect(v.locator('#leer-captura-recorte-nota')).toContainText('incluye texto del mensaje');
-  // El motivo va junto a la acción y el botón no se ofrece como disponible.
-  await expect(v.locator('#leer-captura-pie-motivo')).toContainText('El recorte incluye texto del mensaje');
-  await expect(usarEnFicha(page)).toBeDisabled();
-  // La captura entera tampoco.
+  await expect(v.locator('#leer-captura-recorte-nota')).toContainText('El recorte podría incluir texto');
+  await expect(v.locator('#leer-captura-recorte-nota')).not.toHaveClass(/campo-error/);
+  await expect(v.locator('#leer-captura-pie-motivo')).toHaveCount(0);
+  await expect(usarEnFicha(page)).toBeEnabled();
+  // La captura entera sí impide aplicar.
   await v.locator('#leer-captura-borde-arriba').fill('0');
   await v.locator('#leer-captura-borde-abajo').fill('700');
-  await expect(v.locator('#leer-captura-recorte-nota')).toContainText(/toda la captura|texto del mensaje/);
+  await expect(v.locator('#leer-captura-recorte-nota')).toContainText('toda la captura');
+  await expect(usarEnFicha(page)).toBeDisabled();
   // Restablecer la propuesta y usarla.
   await v.getByRole('button', { name: 'Restablecer la propuesta' }).click();
   expect(await recorteActual(page)).toEqual(p);

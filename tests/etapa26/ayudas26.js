@@ -111,6 +111,55 @@ export async function prepararCapturasColor() {
   return rutas;
 }
 
+/* Captura FICTICIA con PALABRAS IMPRESAS DENTRO DE LA FOTO (el logo de la caja y la marca en la zapatilla), como la
+   publicación real de unas zapatillas sobre su caja: eso es parte legítima de la fotografía y no debe impedir aplicarla. */
+export async function prepararCapturaFotoConTexto() {
+  fs.mkdirSync(DIR26, { recursive: true });
+  const ruta = path.join(DIR26, 'foto-con-texto.png');
+  if (fs.existsSync(ruta)) return ruta;
+  const navegador = await chromium.launch();
+  try {
+    const pagina = await navegador.newPage();
+    const bytes = await pagina.evaluate(async () => {
+      const c = document.createElement('canvas'); c.width = 540; c.height = 700; const x = c.getContext('2d');
+      x.fillStyle = '#161717'; x.fillRect(0, 0, 540, 700);
+      x.fillStyle = '#9a9a96'; x.fillRect(8, 12, 524, 470);           // el suelo de la foto
+      x.fillStyle = '#1d1d1d'; x.fillRect(60, 300, 420, 150);          // la caja
+      x.fillStyle = '#f4f4f4'; x.font = 'bold 44px Arial'; x.fillText('NIKE', 230, 395); // logo impreso en la caja
+      x.fillStyle = '#121212'; x.beginPath(); x.ellipse(270, 230, 170, 60, -0.08, 0, Math.PI * 2); x.fill();
+      x.fillStyle = '#ff6a1f'; x.fillRect(150, 215, 240, 10);          // cordones
+      x.fillStyle = '#ededed'; x.font = 'bold 20px Arial'; x.fillText('INITIATOR', 205, 265); // palabra en la zapatilla
+      x.fillStyle = '#c8c8c8'; x.font = 'italic 24px Arial';
+      ['NIKE INITIATOR', 'Numeración Hombre', '(40 A 44 EUR)'].forEach((t, i) => { const m = x.measureText(t); x.fillText(t, (540 - m.width) / 2, 540 + i * 52); });
+      const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+      return Array.from(new Uint8Array(await blob.arrayBuffer()));
+    });
+    fs.writeFileSync(ruta, Buffer.from(bytes));
+  } finally { await navegador.close(); }
+  return ruta;
+}
+
+/* Catálogo FICTICIO con las cinco marcas que tienen guía de tallas (data/guias-tallas.json): la guía se llena con varias
+   tablas, que es el escenario donde la cabecera y su «X» se salían de la pantalla. Modelos « P26G»; se borra al terminar. */
+export const MARCAS_GUIA = [['NIKE', 'DUNK LOW P26G'], ['ADIDAS', 'SAMBA P26G'], ['JORDAN', 'AIR 1 P26G'], ['NEW BALANCE', '550 P26G'], ['LE COQ SPORTIF', 'LCS P26G']];
+export async function crearCatalogoGuia() {
+  await limpiarCatalogoGuia();
+  const hace1h = new Date(Date.now() - 3600e3).toISOString();
+  const productos = await servicio('POST', '/rest/v1/productos?select=id,nombre', MARCAS_GUIA.map(([marca, nombre], i) => (
+    { nombre, marca, categoria: 'URBANAS', publico: i % 2 ? 'dama' : 'hombre', activo: true, orden: i })), 'return=representation');
+  const variantes = await servicio('POST', '/rest/v1/variantes?select=id,producto_id', productos.map((p) => (
+    { producto_id: p.id, color: 'NEGRO', precio: 150000, precio_anterior: 0, orden: 0, activa: true })), 'return=representation');
+  await servicio('POST', '/rest/v1/fotos', variantes.map((v, i) => ({ variante_id: v.id, ruta: `assets/images/productos/editadas/zapatilla_0${(i % 4) + 1}.webp`, orden: 0 })));
+  await servicio('POST', '/rest/v1/tallas', variantes.flatMap((v) => ['40', '41', '42'].map((talla) => (
+    { variante_id: v.id, talla, estado: 'CONFIRMADA', vigencia_desde: hace1h, activa: true }))));
+  return productos;
+}
+export async function limpiarCatalogoGuia() {
+  const productos = await servicio('GET', `/rest/v1/productos?select=id,variantes(id)&nombre=like.*${encodeURIComponent(' P26G')}`);
+  if (productos.length) await borrarCatalogo({ productos, variantes: productos.flatMap((p) => p.variantes) });
+  return productos.length;
+}
+
 // ------------------------------------------------------------------ la ventana
 export const ventana = (page) => page.locator('dialog#leer-captura');
 export const campoLeido = (page, campo) => ventana(page).locator(`#leer-captura-campo-${campo}`);

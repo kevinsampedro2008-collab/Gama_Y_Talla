@@ -3059,6 +3059,8 @@
   .guia-cabecera h2 { margin-top: var(--e-2); font-size: var(--t-xl); }
   .guia-cabecera .boton-cerrar { position: static; flex: none; margin-top: calc(-1 * var(--e-1)); background: var(--papel); box-shadow: none; }
   .guia-cuerpo {
+    /* Los títulos ocultos de las tablas pertenecen al cuerpo desplazable, no a la cabecera. */
+    position: relative;
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;

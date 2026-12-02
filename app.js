@@ -2965,10 +2965,11 @@ function renderizarGuia(marcaDestacada = "") {
 function abrirGuia(origen, marca = "") {
   renderizarGuia(marca);
   prepararGuiaProveedor();
-  // Cada apertura empieza arriba (la marca del producto va primero).
+  abrirDialogo($("#guia-tallas"), origen);
+  /* Cada apertura empieza arriba (la marca del producto va primero). El reinicio va DESPUÉS de abrir: con el diálogo
+     cerrado no hay caja de desplazamiento y «scrollTop = 0» no hace nada, así que la guía se reabría donde se dejó. */
   const cuerpo = $("#guia-tallas .guia-cuerpo");
   if (cuerpo) cuerpo.scrollTop = 0;
-  abrirDialogo($("#guia-tallas"), origen);
 }
 
 /* ---------- Guías del proveedor (dentro de la guía de tallas) ----------

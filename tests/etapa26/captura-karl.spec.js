@@ -3,7 +3,8 @@
  * Antes: el texto empezaba por «EX» (la parte de arriba de la foto se leía como mensaje porque la foto, con zapatillas
  * negras casi del color del marco, se detectaba solo desde y≈360), «dama🌸» se leía «damage» y un recorte correcto se
  * rechazaba con «El recorte incluye texto del mensaje» (las «líneas» falsas estaban dentro de la foto). El botón seguía
- * pareciendo disponible y el motivo quedaba lejos de él.
+ * pareciendo disponible y el motivo quedaba lejos de él. Corrección 3: el texto dentro del recorte solo AVISA; impedir
+ * aplicar queda para la captura entera y el lado mínimo.
  *  1. Lectura: PROMOCIÓN / KARL LAGERFELD / Numeración dama / (36 A 39 EUR); marca Karl Lagerfeld, Dama, 36–39; sin
  *     modelo, precio ni referencia inventados (quedan vacíos y «Revisar»). Recorte: la foto entera (y≈14…521).
  *  2. Recorte válido aceptado (el del usuario: bordes 4 · 390 · abajo 505) y uno con texto real rechazado: el motivo va
@@ -43,7 +44,7 @@ for (const vista of [{ nombre: '390', viewport: { width: 390, height: 844 }, tac
   test.describe(`Karl Lagerfeld · ${vista.nombre} px`, () => {
     test.use({ viewport: vista.viewport, hasTouch: vista.tactil });
 
-    test('lectura limpia, recorte válido aceptado, recorte con texto rechazado junto al botón y aplicación única', async ({ page, browserName }) => {
+    test('lectura limpia, recorte válido aceptado, aviso por texto sin bloqueo y aplicación única', async ({ page, browserName }) => {
       test.skip(!fs.existsSync(KARL), `Falta la captura real (${KARL}); define GT_CAPTURA_KARL.`);
       const fuera = vigilarSalidas(page);
       await entrarAlPanel(page, admin);
@@ -78,10 +79,20 @@ for (const vista of [{ nombre: '390', viewport: { width: 390, height: 844 }, tac
       await ponerBorde(page, 'abajo', 505);
       await expect(v.locator('#leer-captura-pie-motivo')).toHaveCount(0);
       await expect(usarEnFicha(page)).toBeEnabled();
-      // Hasta el texto real del mensaje: rechazado, con el motivo JUNTO al botón y el botón no disponible.
+      // Hasta el texto real del mensaje: AVISA, pero deja aplicar (corrección 3). Sin motivo en el pie ni botón bloqueado.
       await ponerBorde(page, 'abajo', 600);
+      await expect(v.locator('#leer-captura-recorte-nota')).toContainText('El recorte podría incluir texto');
+      await expect(v.locator('#leer-captura-recorte-nota')).not.toHaveClass(/campo-error/);
+      await expect(v.locator('#leer-captura-pie-motivo')).toHaveCount(0);
+      await expect(usarEnFicha(page)).toBeEnabled();
+      await capturarPantalla(page, `karl-aviso-texto-${vista.nombre}-${browserName}`);
+      // La captura entera sí sigue impidiendo aplicar, con el motivo junto al botón y sus dos alternativas.
+      await ponerBorde(page, 'arriba', 0);
+      await ponerBorde(page, 'izquierda', 0);
+      await ponerBorde(page, 'derecha', 400);
+      await ponerBorde(page, 'abajo', 657);
       const motivo = v.locator('#leer-captura-pie-motivo');
-      await expect(motivo).toContainText('El recorte incluye texto del mensaje');
+      await expect(motivo).toContainText('El recorte ocupa toda la captura');
       await expect(motivo).toContainText('No añadir la foto');
       await expect(motivo).toBeInViewport();
       await expect(usarEnFicha(page)).toBeDisabled();
@@ -96,6 +107,9 @@ for (const vista of [{ nombre: '390', viewport: { width: 390, height: 844 }, tac
       // «Ajustar el recorte»: lleva a los bordes. Se corrige y se vuelve a poder usar.
       await v.locator('#leer-captura-pie').getByRole('button', { name: 'Ajustar el recorte' }).click();
       await expect(v.locator('#leer-captura-borde-abajo')).toBeFocused();
+      await ponerBorde(page, 'arriba', p.arriba);
+      await ponerBorde(page, 'izquierda', 4);
+      await ponerBorde(page, 'derecha', 390);
       await ponerBorde(page, 'abajo', 505);
       await expect(usarEnFicha(page)).toBeEnabled();
       // Lo escrito se conservó durante todo (ajustes de bordes y error mostrado).
