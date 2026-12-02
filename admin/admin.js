@@ -1698,6 +1698,23 @@
     return !criterio.cumple(p) || Boolean(consulta && !p.busqueda.includes(consulta));
   }
 
+  /* El CSS (.menu-modelos-panel) lo abre pegado al borde derecho de su botón, pensado para cuando ese botón
+     ya está en el borde derecho de la barra de herramientas (escritorio y celular, con .menu-modelos a todo
+     lo ancho de su fila). Entre esos dos casos (p. ej. ~768 px, donde ambos botones caben en una sola fila sin
+     que «Acciones de modelos» llegue al borde) ese anclaje puede sacarlo de la pantalla. Esta comprobación,
+     tras insertarlo, corrige con un «left» en píxeles SOLO si de verdad se sale; si ya cabe, no toca nada.
+     Nunca cambia la selección ni el foco: es puramente visual. */
+  function ajustarMenuEnPantalla(panel, contenedor) {
+    const MARGEN_MINIMO = 8;
+    const ancho = document.documentElement.clientWidth;
+    const rp = panel.getBoundingClientRect();
+    const rc = contenedor.getBoundingClientRect();
+    if (rp.left < MARGEN_MINIMO) panel.style.left = `${MARGEN_MINIMO - rc.left}px`;
+    else if (rp.right > ancho - MARGEN_MINIMO) panel.style.left = `${ancho - MARGEN_MINIMO - rp.width - rc.left}px`;
+    else return;
+    panel.style.right = "auto";
+  }
+
   let menuModelos = null; // { boton, panel }
   function cerrarMenuModelos({ enfocar = false } = {}) {
     if (!menuModelos) return;
@@ -1741,6 +1758,7 @@
     nota.setAttribute("role", "status");
     panel.append(titulo, lista, nota);
     boton.after(panel);
+    ajustarMenuEnPantalla(panel, boton.parentElement);
     boton.setAttribute("aria-expanded", "true");
     boton.setAttribute("aria-controls", panel.id);
     menuModelos = { boton, panel };

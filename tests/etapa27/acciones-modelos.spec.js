@@ -295,9 +295,10 @@ test('restaurar individual desde la tarjeta retirada: vuelve oculta, no se publi
   await expect(botonEstado(page, 'T27 RETIRADO A')).toHaveText('Restaurar');
   await botonEstado(page, 'T27 RETIRADO A').click();
   // Restaurado, ya no es «Retirada»: el filtro activo la deja fuera de la vista y no queda ningún modelo visible
-  // con esta búsqueda, así que el aviso cae en #tablero-estado (igual que cualquier otro cambio de estado individual
-  // cuyo modelo sale del filtro actual sin un vecino visible donde mostrarlo).
-  await expect(page.locator('#tablero-estado')).toContainText(/Restaurado: vuelve al inventario oculto[\s\S]*ya no aparece con el filtro «Retiradas»/);
+  // con esta búsqueda, así que la explicación llega por #anuncio-producto (la misma región que usan etapa22 y
+  // el resto del panel para esto); #tablero-estado puede sobrescribirse enseguida con el resumen «0 de N» y no
+  // es un canal confiable para comprobarlo.
+  await expect(page.locator('#anuncio-producto')).toContainText(/Restaurado: vuelve al inventario oculto[\s\S]*ya no aparece con el filtro «Retiradas»/);
   const r = await productoDB(cat.productos['T27 RETIRADO A'].id);
   expect(r.retirado_en).toBeNull();
   expect(r.activo).toBe(false); // nunca se publica sola
@@ -308,16 +309,77 @@ test('restaurar individual desde la tarjeta retirada: vuelve oculta, no se publi
   await expect(botonEstado(page, 'T27 RETIRADO A')).toHaveText('Publicar'); // la acción de después
 });
 
-// ======================================================================== 10. celular y escritorio: botón y menú usables
-test('«Acciones de modelos» y su menú: controles de al menos 40 px, sin desbordes, en escritorio y celular', async ({ page, browser, browserName }) => {
-  await abrirTablero(page, { ancho: 1280, alto: 800 });
-  await seleccionarModelos(page, ['T27 OCULTO A']);
-  await capturar(page, browserName, 'menu-modelos-escritorio');
-  let d = await revisarDisposicion(page);
-  expect(d.desborde, 'sin desborde horizontal (escritorio)').toBe(0);
-  expect(d.pequenos, 'controles de tamaño suficiente (escritorio)').toEqual([]);
-  await cerrarMenuSiAbierto(page);
+// ======================================================================== 10. celular y escritorio: menú completo, sin desbordes
+// Selección mixta (elegibles y no elegibles para cada acción): 2 ocultos, 2 publicados y 1 incompleto. Da
+// recuentos reales en Publicar/Ocultar («Ninguno» incluido) y en Restaurar (ninguno, pues nada está retirado).
+const MODELOS_MIXTOS = ['T27 OCULTO A', 'T27 OCULTO B', 'T27 PUBLICADO A', 'T27 PUBLICADO B', 'T27 INCOMPLETO'];
 
+// No basta con que el panel figure como visible: cada opción (su texto y su botón) debe estar DENTRO del área
+// visible, con al menos 44 px de lado, y su punto central debe recibir el clic o el toque (no uno de sus
+// vecinos ni un elemento ajeno que la tape).
+async function comprobarAccionesVisibles(page) {
+  const vp = page.viewportSize();
+  const opciones = page.locator('.menu-modelos-panel [data-accion-modelos]');
+  const n = await opciones.count();
+  expect(n, 'el menú ofrece sus cuatro acciones').toBe(4);
+  for (let i = 0; i < n; i += 1) {
+    const opcion = opciones.nth(i);
+    await opcion.scrollIntoViewIfNeeded();
+    const caja = await opcion.boundingBox();
+    expect(caja, `opción ${i}: tiene medidas`).not.toBeNull();
+    expect(caja.x, `opción ${i}: no sale por la izquierda`).toBeGreaterThanOrEqual(-0.5);
+    expect(caja.x + caja.width, `opción ${i}: no sale por la derecha`).toBeLessThanOrEqual(vp.width + 0.5);
+    expect(caja.y, `opción ${i}: no sale por arriba`).toBeGreaterThanOrEqual(-0.5);
+    expect(caja.y + caja.height, `opción ${i}: no sale por abajo`).toBeLessThanOrEqual(vp.height + 0.5);
+    expect(caja.width, `opción ${i}: ancho táctil`).toBeGreaterThanOrEqual(44);
+    expect(caja.height, `opción ${i}: alto táctil`).toBeGreaterThanOrEqual(44);
+    const centro = { x: caja.x + caja.width / 2, y: caja.y + caja.height / 2 };
+    const recibeClic = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest('[data-accion-modelos]'), centro);
+    expect(recibeClic, `opción ${i}: su centro recibe el clic o el toque`).toBe(true);
+    const texto = opcion.locator('.menu-tallas-texto');
+    await expect(texto, `opción ${i}: texto de la acción visible`).toBeVisible();
+    const cajaTexto = await texto.boundingBox();
+    expect(cajaTexto.x, `opción ${i}: texto dentro del ancho`).toBeGreaterThanOrEqual(-0.5);
+    expect(cajaTexto.x + cajaTexto.width, `opción ${i}: texto dentro del ancho`).toBeLessThanOrEqual(vp.width + 0.5);
+    await expect(opcion.locator('.menu-tallas-cuantas'), `opción ${i}: recuento o «Ninguno» visible`).toBeVisible();
+  }
+}
+
+const TAMANOS_CELULAR = [[320, 568], [360, 780], [390, 844], [430, 932], [768, 1024], [844, 390]];
+for (const [ancho, alto] of TAMANOS_CELULAR) {
+  test(`«Acciones de modelos» a ${ancho}×${alto}: menú completo dentro del área visible, sin desbordes`, async ({ page, browserName }) => {
+    await abrirTablero(page, { ancho, alto });
+    await seleccionarModelos(page, MODELOS_MIXTOS);
+    const antesTexto = await botonAcciones(page).textContent();
+    await capturar(page, browserName, `menu-modelos-${ancho}x${alto}`);
+    await comprobarAccionesVisibles(page);
+    const d = await revisarDisposicion(page);
+    expect(d.desborde, `sin desplazamiento horizontal (${ancho}×${alto})`).toBe(0);
+    expect(d.fuera, `sin contenido fuera de la pantalla (${ancho}×${alto})`).toBe(0);
+    // Cerrar el menú (teclado) no cambia la selección ni mueve el foco fuera del tablero.
+    await page.keyboard.press('Escape');
+    await expect(botonAcciones(page)).toHaveAttribute('aria-expanded', 'false');
+    await expect(botonAcciones(page)).toHaveText(antesTexto);
+    await expect(botonAcciones(page)).toBeFocused();
+    expect(problemas).toEqual([]);
+  });
+}
+
+test('«Acciones de modelos» en escritorio (1366×800): disposición correcta, sin desbordes', async ({ page, browserName }) => {
+  await abrirTablero(page, { ancho: 1366, alto: 800 });
+  await seleccionarModelos(page, MODELOS_MIXTOS);
+  await capturar(page, browserName, 'menu-modelos-escritorio-1366');
+  await comprobarAccionesVisibles(page);
+  const d = await revisarDisposicion(page);
+  expect(d.desborde, 'sin desplazamiento horizontal (escritorio)').toBe(0);
+  expect(d.fuera, 'sin contenido fuera de la pantalla (escritorio)').toBe(0);
+  expect(d.pequenos, 'controles de tamaño suficiente (escritorio)').toEqual([]);
+  expect(problemas).toEqual([]);
+});
+
+// Celular táctil real (isMobile/hasTouch), aparte del bucle anterior: confirma que también funciona con
+// coordenadas de toque y en un contexto de navegador separado (como lo usan las pruebas táctiles existentes).
+test('«Acciones de modelos» con pantalla táctil (390×844): toque en una opción la ejecuta', async ({ browser, browserName }) => {
   const movil = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   const pm = await movil.newPage();
   problemas = [];
@@ -328,14 +390,17 @@ test('«Acciones de modelos» y su menú: controles de al menos 40 px, sin desbo
   await ingresar(pm, admin);
   await expect(pm.getByRole('heading', { name: 'Catálogo', exact: true })).toBeVisible();
   await buscar(pm).fill('T27');
-  await seleccionarModelos(pm, ['T27 OCULTO A']);
-  await capturar(pm, browserName, 'menu-modelos-celular');
-  d = await revisarDisposicion(pm);
-  expect(d.desborde, 'sin desborde horizontal (celular)').toBe(0);
-  expect(d.pequenos, 'controles de tamaño suficiente (celular)').toEqual([]);
+  await seleccionarModelos(pm, MODELOS_MIXTOS);
+  await capturar(pm, browserName, 'menu-modelos-celular-tactil');
+  await comprobarAccionesVisibles(pm);
+  const d = await revisarDisposicion(pm);
+  expect(d.desborde, 'sin desborde horizontal (celular táctil)').toBe(0);
+  expect(d.fuera, 'sin contenido fuera de la pantalla (celular táctil)').toBe(0);
+  await opcionMenuModelos(pm, 'Ocultar').tap();
+  await expect(dialogo(pm)).toBeVisible();
+  await expect(dialogo(pm).locator('#dialogo-titulo')).toHaveText('Ocultar de la tienda');
+  await dialogo(pm).locator('[data-accion="cancelar-dialogo"]').click();
+  await expect(dialogo(pm)).toBeHidden();
   expect(problemas).toEqual([]);
   await movil.close();
 });
-async function cerrarMenuSiAbierto(page) {
-  if (await botonAcciones(page).getAttribute('aria-expanded') === 'true') await page.keyboard.press('Escape');
-}

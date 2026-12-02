@@ -1424,8 +1424,14 @@ html.con-dialogo, html.con-dialogo body { overflow: hidden; }
   box-shadow: 0 16px 36px -14px rgb(20 20 20 / 0.4);
 }
 /* «Acciones de modelos» vive al final de la barra de herramientas: se abre hacia la izquierda de su botón
-   (no hacia la derecha, como el «menu-tallas-panel» dentro de cada tarjeta) para no desbordar el escritorio. */
-.menu-modelos-panel { left: auto; right: 0; }
+   (no hacia la derecha, como el «menu-tallas-panel» dentro de cada tarjeta) para no desbordar el escritorio.
+   Su alto se limita y, si no cabe entero (con la barra inferior fija presente), se desplaza en vertical. */
+.menu-modelos-panel {
+  left: auto;
+  right: 0;
+  max-height: min(70vh, calc(100dvh - var(--alto-dock, 0px) - 2 * var(--margen)));
+  overflow-y: auto;
+}
 .menu-tallas-titulo { font-size: 0.9375rem; line-height: 1.3; overflow-wrap: anywhere; }
 .menu-tallas-titulo .codigo { color: var(--tinta-2); white-space: nowrap; }
 .menu-tallas-boton { -webkit-tap-highlight-color: transparent; }
@@ -1468,6 +1474,10 @@ html.con-dialogo, html.con-dialogo body { overflow: hidden; }
   .menu-tallas { flex: 1 1 auto; }
   .menu-tallas-boton { width: 100%; }
   .menu-tallas-panel { left: auto; right: 0; }
+  /* «Acciones de modelos» ocupa toda su fila en la barra de herramientas: así su borde derecho coincide con
+     el margen del contenido y el panel (anclado a ese borde) no se desplaza fuera de la pantalla hacia la
+     izquierda, como le pasaba al quedar anclado al botón angosto en vez de a todo el ancho disponible. */
+  .menu-modelos { flex: 1 1 100%; }
 }
 
 /* =====================================================================
