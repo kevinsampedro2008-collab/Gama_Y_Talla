@@ -213,6 +213,11 @@
       <div class="seleccion-herramientas" id="seleccion-herramientas" hidden>
         <p class="seleccion-ayuda">Pulsa cada talla para seleccionarla o quitarla; puedes juntar tallas de varios modelos y colores.</p>
         <button class="boton boton-secundario boton-compacto" type="button" data-accion="seleccionar-visibles">Seleccionar tallas visibles</button>
+        <!-- Etapa 26: publicar, ocultar, retirar o restaurar los MODELOS completos de la selección (todos sus
+             colores y tallas), deducidos de las tallas seleccionadas (un modelo cuenta una sola vez). -->
+        <div class="menu-modelos">
+          <button class="boton boton-secundario boton-compacto menu-tallas-boton" type="button" id="boton-acciones-modelos" data-menu-modelos aria-haspopup="menu" aria-expanded="false" hidden>Acciones de modelos</button>
+        </div>
       </div>
       <div class="tablero-aviso" id="tablero-aviso" hidden></div>
       <ul class="productos" id="lista-productos" aria-label="Zapatillas del catálogo"></ul>

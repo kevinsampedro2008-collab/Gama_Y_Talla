@@ -1058,7 +1058,7 @@
   function alCancelarAccion(a) {
     restaurarAncla(a.ancla);
     const visible = (b) => b instanceof HTMLButtonElement && b.isConnected && !b.disabled && b.getClientRects().length > 0;
-    const objetivo = [a.disparador, $("#boton-cambiar-estado")].find(visible);
+    const objetivo = [a.disparador, a.nivel === "modelo" ? $("#boton-acciones-modelos") : $("#boton-cambiar-estado")].find(visible);
     if (objetivo) objetivo.focus({ preventScroll: true });
     else restaurarAncla(a.ancla, { enfocar: true });
   }
@@ -1271,6 +1271,15 @@
       herramientas.hidden = !document.querySelector("#lista-productos .talla[data-talla-id]");
       herramientas.querySelectorAll("button").forEach((b) => { b.disabled = ocupado || verificacionPendiente; });
     }
+    // Etapa 26: «Acciones de modelos (N)», junto a «Seleccionar tallas visibles». N = modelos distintos, deducidos
+    // de la selección de tallas (cada modelo cuenta una sola vez, tenga una o varias tallas o colores elegidos).
+    const botonModelos = $("#boton-acciones-modelos");
+    if (botonModelos) {
+      const modelosElegidos = modelosSeleccionados();
+      botonModelos.hidden = !modelosElegidos;
+      botonModelos.textContent = modelosElegidos ? `Acciones de modelos (${modelosElegidos.length})` : "Acciones de modelos";
+      if (!modelosElegidos) cerrarMenuModelos();
+    }
     const elegidas = tallasSeleccionadas();
     const dock = $("#dock-inferior");
     if (!elegidas) {
@@ -1299,7 +1308,7 @@
 
   function marcarOcupado(si) {
     ocupado = si;
-    if (si) cerrarMenuTallas();
+    if (si) { cerrarMenuTallas(); cerrarMenuModelos(); }
     document.querySelectorAll("#lista-productos .talla[data-talla-id], #lista-productos .producto-editar, #lista-productos .producto-estado-boton, #lista-productos .producto-aviso button, #lista-productos [data-menu-tallas], #boton-nuevo, #filtros button, #barra-acciones button, #seleccion-herramientas button, #boton-actualizar, #boton-historial, #boton-exportar, [data-accion='salir'], #historial button")
       // Un modelo con una operación de estado sin confirmar mantiene deshabilitado su botón principal: primero se comprueba.
       .forEach((b) => { b.disabled = si || (verificacionPendiente && b.matches(".talla, [data-menu-tallas], #barra-acciones button, #seleccion-herramientas button")) || (!si && b.matches(".producto-estado-boton") && operacionesEstado.has(b.dataset.productoId)); });
@@ -1322,15 +1331,27 @@
        filtro, se explica en el modelo más cercano. */
   const TEXTOS_ESTADO = {
     publicar: { boton: "Publicar", ocupado: "Publicando…", hecho: "Publicado: ya se ve en la tienda.", sigue: "El modelo sigue oculto." },
-    ocultar: { boton: "Ocultar", ocupado: "Ocultando…", hecho: "Oculto: ya no se ve en la tienda.", sigue: "El modelo sigue publicado." }
+    ocultar: { boton: "Ocultar", ocupado: "Ocultando…", hecho: "Oculto: ya no se ve en la tienda.", sigue: "El modelo sigue publicado." },
+    // Etapa 26: restaurar una tarjeta retirada (individual). Vuelve al inventario oculto; publicarla es un paso aparte.
+    restaurar: { boton: "Restaurar", ocupado: "Restaurando…", hecho: "Restaurado: vuelve al inventario oculto. Puedes publicarlo con «Publicar».", sigue: "El modelo sigue retirado." }
   };
   const NO_CAMBIA = "Sus tallas, su disponibilidad y sus fechas no cambiaron.";
   const avisosProducto = new Map();    // productoId → { texto, tipo: "ok" | "aviso", acciones: [{ texto, accion }] }
   const operacionesEstado = new Map(); // productoId → { accion, operacion, version }: enviada y sin confirmar
-  const accionDeEstado = (p) => (p.activo ? "ocultar" : "publicar");
+  const accionDeEstado = (p) => (p.retirado_en ? "restaurar" : p.activo ? "ocultar" : "publicar");
 
   function botonEstadoProducto(p) {
-    if (p.retirado_en) return null; // los retirados no se publican ni se restauran por accidente desde aquí
+    // Etapa 26: una tarjeta retirada solo ofrece «Restaurar» (vuelve oculta; publicarla es la acción de después).
+    if (p.retirado_en) {
+      const b = nodo("button", "boton boton-secundario boton-compacto producto-estado-boton", TEXTOS_ESTADO.restaurar.boton);
+      b.type = "button";
+      b.dataset.accion = "estado-producto";
+      b.dataset.estadoAccion = "restaurar";
+      b.dataset.productoId = p.id;
+      b.setAttribute("aria-label", `Restaurar ${p.nombre} (${p.codigo_interno}): vuelve al inventario oculto`);
+      b.disabled = ocupado || operacionesEstado.has(p.id);
+      return b;
+    }
     // Etapa 24: una vencida no se republica con un clic: se abre su ficha, donde se elige un plazo nuevo o «Sin vencimiento».
     if (presentarPlazo(p)?.clave === "vencida") {
       const b = nodo("button", "boton boton-secundario boton-compacto producto-estado-boton", "Volver a publicar…");
@@ -1480,7 +1501,7 @@
     let op = operacionesEstado.get(productoId);
     if (modo === "nuevo") {
       if (op) return; // hay una operación sin confirmar: primero se comprueba
-      if (p.retirado_en) return;
+      // Etapa 26: un producto retirado sí tiene acción desde aquí (Restaurar); accionDeEstado la calcula.
       if (!Number.isInteger(p.version)) {
         avisosProducto.set(productoId, { tipo: "aviso", texto: "No se pudo leer la versión de esta zapatilla. No se cambió nada: actualiza el tablero e inténtalo de nuevo.", acciones: [] });
         pintarAvisoEn(productoId);
@@ -1559,7 +1580,7 @@
     const t = TEXTOS_ESTADO[op.accion];
     operacionesEstado.delete(productoId);
     const p = catalogo.find((x) => x.id === productoId);
-    if (p) { p.activo = Boolean(respuesta.activo); p.version = respuesta.version; p.ultima_operacion = op.operacion; }
+    if (p) { p.activo = Boolean(respuesta.activo); p.version = respuesta.version; p.ultima_operacion = op.operacion; p.retirado_en = respuesta.retirado ? (p.retirado_en || true) : null; }
     const prefijo = comprobado ? "Comprobado con el identificador de esta operación. " : respuesta.estado === "ya_aplicada" ? "Esa acción ya se había aplicado; no se repitió. " : "";
     // Etapa 24: con plazo, hasta cuándo se verá (la fecha la fijó el servidor al confirmar).
     const hasta = op.accion === "publicar" && plazoActivo() ? window.GamaTallaPlazo.instante(respuesta.publicado_hasta) : null;
@@ -1601,6 +1622,380 @@
     // Cambió, pero no por esta operación: otra edición se guardó. No se anuncia éxito ni se repite nada.
     operacionesEstado.delete(productoId);
     await terminarEstado(productoId, { tipo: "aviso", texto: "Resultado no confirmado: la zapatilla cambió, pero no por esta operación (otra edición se guardó). No sabemos si la tuya llegó antes. Cargamos su estado actual: revísalo y vuelve a elegir.", acciones: [] }, { recargar: true, ancla });
+  }
+
+  // ------------------------------------------------------------------- acciones de MODELOS completos (etapa 26)
+  /* «Acciones de modelos», junto a «Seleccionar tallas visibles»: publica, oculta, retira o restaura los MODELOS
+     completos deducidos de la selección de tallas (un modelo cuenta una sola vez, aunque tenga varias tallas o
+     colores seleccionados; incluye los que la búsqueda o el filtro actual dejan fuera de la vista, porque la
+     selección no depende de lo que se ve). La acción siempre abarca TODOS los colores y TODAS las tallas de cada
+     modelo, nunca solo los seleccionados: eso se explica antes de pedir confirmación.
+     - Reutiliza fn_admin_estado_producto (igual que el botón individual y el editor): una operación (UUID) por
+       modelo, con su versión; nunca una migración ni otra vía de escritura.
+     - Elegibilidad (antes de mostrar el diálogo y otra vez, con datos frescos, antes de escribir):
+         publicar   → oculto y no retirado (uno ya publicado no se vuelve a publicar ni se renueva desde aquí).
+         ocultar    → publicado y no retirado.
+         retirar    → no retirado.
+         restaurar  → retirado (vuelve oculto; publicarlo es la acción de después).
+       Lo no elegible se muestra en el diálogo, aparte, con su motivo, y no se envía al servidor.
+     - Bloqueo (marcarOcupado) desde antes de la primera espera (como el resto del panel) hasta que el conjunto
+       entero termina. Sesión y permiso se comprueban una vez; si se pierden a mitad, el resto de los modelos no se
+       intenta (es un fallo del propio acceso, no de cada modelo) y se informa cuántos sí se alcanzaron a aplicar.
+     - Una respuesta perdida (red) de UN modelo no detiene a los demás: se comprueba con el MISMO identificador de
+       operación (nunca se repite la escritura a ciegas); si sigue sin confirmarse, ese modelo queda con
+       «Comprobar otra vez» / «Reintentar» en su propia tarjeta (la misma operación guardada en operacionesEstado,
+       el mismo mecanismo del botón individual). Un conflicto de versión revalida la elegibilidad con datos
+       frescos; no se reintenta a ciegas con la versión nueva.
+     - El resultado por modelo es real: aplicado, sin cambios (ya estaba así, o no era elegible), pendiente (sin
+       confirmar, o le faltan requisitos para publicarse: se informa el motivo, sin completar nada) o fallido.
+       Nunca se anuncia éxito total si el resultado fue parcial. */
+  const ACCIONES_MODELOS = {
+    publicar: {
+      titulo: "Publicar en la tienda", boton: "Publicar",
+      frase: (n) => `Se ${n === 1 ? "publicará" : "publicarán"} en la tienda ${n === 1 ? "el siguiente modelo" : `los siguientes ${n} modelos`}.`,
+      hecho: "publicado", hechas: "publicados"
+    },
+    ocultar: {
+      titulo: "Ocultar de la tienda", boton: "Ocultar",
+      frase: (n) => `Se ${n === 1 ? "ocultará" : "ocultarán"} de la tienda ${n === 1 ? "el siguiente modelo" : `los siguientes ${n} modelos`}.`,
+      hecho: "oculto", hechas: "ocultos"
+    },
+    retirar: {
+      titulo: "Retirar del catálogo", boton: "Retirar",
+      frase: (n) => `Se ${n === 1 ? "retirará" : "retirarán"} del catálogo ${n === 1 ? "el siguiente modelo" : `los siguientes ${n} modelos`}. Se conservan sus datos: podrás restaurarlo${n === 1 ? "" : "s"}.`,
+      hecho: "retirado", hechas: "retirados"
+    },
+    restaurar: {
+      titulo: "Restaurar", boton: "Restaurar",
+      frase: (n) => `${n === 1 ? "Volverá" : "Volverán"} al inventario, oculto${n === 1 ? "" : "s"}, ${n === 1 ? "el siguiente modelo" : `los siguientes ${n} modelos`}. Después puedes publicarlo${n === 1 ? "" : "s"} con «Publicar».`,
+      hecho: "restaurado", hechas: "restaurados"
+    }
+  };
+  // Por qué un modelo NO es elegible para esta acción ahora mismo ("" = sí es elegible).
+  function motivoNoElegibleModelo(tipo, p) {
+    if (tipo === "publicar") return p.retirado_en ? "está retirado: restáuralo antes de publicarlo" : p.activo ? "ya está publicado" : "";
+    if (tipo === "ocultar") return p.retirado_en ? "está retirado" : !p.activo ? "ya está oculto" : "";
+    if (tipo === "retirar") return p.retirado_en ? "ya está retirado" : "";
+    if (tipo === "restaurar") return p.retirado_en ? "" : "no está retirado";
+    return "";
+  }
+  // Modelos completos de la selección de tallas, uno por producto, en el orden del catálogo (o null sin selección).
+  function modelosSeleccionados() {
+    const elegidas = tallasSeleccionadas();
+    if (!elegidas) return null;
+    const vistos = new Set();
+    const modelos = [];
+    for (const { producto } of elegidas.grupos) { if (!vistos.has(producto.id)) { vistos.add(producto.id); modelos.push(producto); } }
+    return modelos;
+  }
+  // ¿La búsqueda o el filtro actuales dejan este modelo fuera de la vista? (la selección no depende de la vista).
+  function fueraDeVistaModelo(p) {
+    const criterio = FILTROS.find((f) => f.id === filtro) || FILTROS[0];
+    const consulta = normalizar($("#buscar")?.value || "");
+    return !criterio.cumple(p) || Boolean(consulta && !p.busqueda.includes(consulta));
+  }
+
+  let menuModelos = null; // { boton, panel }
+  function cerrarMenuModelos({ enfocar = false } = {}) {
+    if (!menuModelos) return;
+    const { boton, panel } = menuModelos;
+    menuModelos = null;
+    panel.remove();
+    boton.setAttribute("aria-expanded", "false");
+    boton.removeAttribute("aria-controls");
+    if (enfocar && boton.isConnected && !boton.disabled) boton.focus({ preventScroll: true });
+  }
+  function abrirMenuModelos(boton) {
+    if (ocupado || verificacionPendiente) return;
+    cerrarMenuModelos();
+    cerrarMenuTallas();
+    const modelos = modelosSeleccionados();
+    if (!modelos) return;
+    const panel = nodo("div", "menu-tallas-panel menu-modelos-panel");
+    panel.id = "menu-modelos-panel";
+    const titulo = nodo("p", "menu-tallas-titulo");
+    titulo.id = "menu-modelos-titulo";
+    titulo.append(`Acciones para ${plural(modelos.length, "modelo seleccionado", "modelos seleccionados")}`);
+    const lista = nodo("ul", "menu-tallas-lista");
+    lista.setAttribute("role", "menu");
+    lista.setAttribute("aria-labelledby", titulo.id);
+    for (const [tipo, def] of Object.entries(ACCIONES_MODELOS)) {
+      const elegibles = modelos.filter((p) => !motivoNoElegibleModelo(tipo, p)).length;
+      const item = nodo("li");
+      item.setAttribute("role", "none");
+      const opcion = nodo("button", "menu-tallas-opcion");
+      opcion.type = "button";
+      opcion.tabIndex = -1;
+      opcion.setAttribute("role", "menuitem");
+      opcion.dataset.accionModelos = tipo;
+      opcion.setAttribute("aria-label", `${def.boton} (${elegibles || "ninguno"} de ${plural(modelos.length, "modelo", "modelos")})`);
+      opcion.append(nodo("span", "menu-tallas-texto", def.boton), nodo("span", "menu-tallas-cuantas", elegibles ? String(elegibles) : "Ninguno"));
+      if (!elegibles) opcion.setAttribute("aria-disabled", "true");
+      item.append(opcion);
+      lista.append(item);
+    }
+    const nota = nodo("p", "menu-tallas-nota");
+    nota.setAttribute("role", "status");
+    panel.append(titulo, lista, nota);
+    boton.after(panel);
+    boton.setAttribute("aria-expanded", "true");
+    boton.setAttribute("aria-controls", panel.id);
+    menuModelos = { boton, panel };
+    lista.querySelector("[role='menuitem']")?.focus({ preventScroll: true });
+    panel.scrollIntoView({ block: "nearest" });
+  }
+  function elegirAccionModelos(opcion) {
+    if (!menuModelos || ocupado || verificacionPendiente) return;
+    const tipo = opcion.dataset.accionModelos;
+    const def = ACCIONES_MODELOS[tipo];
+    if (!def) return;
+    if (opcion.getAttribute("aria-disabled") === "true") {
+      menuModelos.panel.querySelector(".menu-tallas-nota").textContent = `Ningún modelo seleccionado puede ${def.boton.toLowerCase()} ahora mismo.`;
+      return;
+    }
+    const boton = menuModelos.boton;
+    cerrarMenuModelos();
+    abrirAccionModelos(tipo, boton);
+  }
+  function teclaMenuModelos(e) {
+    if (!menuModelos) return;
+    const opciones = [...menuModelos.panel.querySelectorAll("[role='menuitem']")];
+    const i = opciones.indexOf(document.activeElement);
+    let destino = null;
+    if (e.key === "ArrowDown") destino = opciones[(i + 1) % opciones.length];
+    else if (e.key === "ArrowUp") destino = opciones[(i - 1 + opciones.length) % opciones.length];
+    else if (e.key === "Home") destino = opciones[0];
+    else if (e.key === "End") destino = opciones[opciones.length - 1];
+    else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); cerrarMenuModelos({ enfocar: true }); return; }
+    else if (e.key === "Tab") { cerrarMenuModelos(); return; }
+    if (destino) { e.preventDefault(); destino.focus({ preventScroll: true }); destino.scrollIntoView({ block: "nearest" }); }
+  }
+
+  // Confirmación: códigos y nombres afectados, explicando que abarca TODOS los colores y tallas de cada modelo,
+  // y lo que queda fuera (no elegible) con su motivo. Cancelar (cerrar el diálogo sin enviar) no escribe nada.
+  function abrirAccionModelos(tipo, boton = null) {
+    if (ocupado || verificacionPendiente) return;
+    const modelos = modelosSeleccionados();
+    if (!modelos) { anunciarResultado({ titulo: "Selecciona al menos una talla", lineas: [], tipo: "aviso" }); return; }
+    const def = ACCIONES_MODELOS[tipo];
+    const clasificados = modelos.map((p) => ({ producto: p, motivo: motivoNoElegibleModelo(tipo, p) }));
+    const elegibles = clasificados.filter((c) => !c.motivo);
+    const excluidos = clasificados.filter((c) => c.motivo);
+    if (!elegibles.length) {
+      anunciarResultado({ titulo: `Ningún modelo seleccionado puede ${def.boton.toLowerCase()}`, lineas: excluidos.map((c) => `${c.producto.nombre} (${c.producto.codigo_interno}): ${c.motivo}.`), tipo: "aviso" });
+      return;
+    }
+    accionAbierta = { tipo, nivel: "modelo", productos: elegibles.map((c) => c.producto), excluidos, ancla: capturarAncla(), disparador: boton || document.activeElement, ejecutada: false };
+    cerrarMenuTallas();
+    cerrarMenuModelos();
+    if (panelBarra) cerrarPanelBarra();
+
+    $("#dialogo-titulo").textContent = def.titulo;
+    $("#dialogo-confirmar").textContent = def.boton;
+    $("#dialogo-error").hidden = true;
+    $("#dialogo-progreso").textContent = "";
+    const cuerpo = $("#dialogo-cuerpo");
+    cuerpo.replaceChildren();
+
+    cuerpo.append(nodo("p", "dialogo-alcance", def.frase(elegibles.length)));
+    cuerpo.append(nodo("p", "", "Esta acción afecta TODOS los colores y TODAS las tallas de cada modelo listado, no solo los que seleccionaste."));
+    const lista = nodo("ul", "dialogo-grupos");
+    lista.setAttribute("aria-label", "Modelos que se modificarán, con todos sus colores y tallas");
+    for (const { producto: p } of elegibles) {
+      const item = nodo("li", "dialogo-grupo");
+      item.append(nodo("strong", "", `${p.nombre} (${p.codigo_interno})`));
+      if (fueraDeVistaModelo(p)) item.append(nodo("span", "", "Fuera del filtro o la búsqueda actuales: se incluye igual, porque la selección no depende de lo que se ve."));
+      lista.append(item);
+    }
+    cuerpo.append(lista);
+
+    if (excluidos.length) {
+      cuerpo.append(nodo("p", "", `${plural(excluidos.length, "modelo seleccionado no se incluye", "modelos seleccionados no se incluyen")} en esta acción:`));
+      const listaExcl = nodo("ul", "dialogo-grupos");
+      listaExcl.setAttribute("aria-label", "Modelos seleccionados que no se incluyen, con su motivo");
+      for (const { producto: p, motivo } of excluidos) {
+        const item = nodo("li", "dialogo-grupo");
+        item.append(nodo("strong", "", `${p.nombre} (${p.codigo_interno})`), nodo("span", "", motivo));
+        listaExcl.append(item);
+      }
+      cuerpo.append(listaExcl);
+    }
+
+    const dialogo = $("#dialogo-accion");
+    dialogo.showModal();
+    $("#dialogo-confirmar").focus();
+  }
+
+  // Lectura previa (solo lectura, nunca escribe) del estado real de varios productos, por id.
+  async function leerProductosDe(ids) {
+    try {
+      const r = await cliente.from("productos").select("id,version,ultima_operacion,activo,retirado_en").in("id", ids);
+      return r.error ? { error: r.error, status: r.status } : { data: r.data };
+    } catch { return { error: { status: 0 } }; }
+  }
+
+  async function ejecutarAccionModelos(accion) {
+    accion.ejecutada = true; // al cerrarse el diálogo ya no es una cancelación
+    const mia = generacion;
+    const def = ACCIONES_MODELOS[accion.tipo];
+    const progreso = $("#dialogo-progreso");
+    const resultados = accion.productos.map((p) => ({ producto: p, resultado: "no-intentada", detalle: "", motivo: "" }));
+    marcarOcupado(true);
+    try {
+      progreso.textContent = "Comprobando tu sesión y tu permiso…";
+      const acceso = await comprobarAcceso();
+      if (mia !== generacion) return;
+      if (acceso.estado !== "admin") { cerrarDialogo(true); await aplicarAcceso(acceso); return; }
+
+      // Datos frescos de TODOS los modelos implicados, en una sola lectura: revalida la elegibilidad antes de
+      // escribir nada (alguien pudo publicarlos, ocultarlos, retirarlos o restaurarlos mientras se revisaba).
+      progreso.textContent = "Comprobando que la selección sigue vigente…";
+      const frescos = await leerProductosDe(resultados.map((r) => r.producto.id));
+      if (mia !== generacion) return;
+      if (frescos.error) {
+        errorDialogo("No pudimos comprobar el estado actual de los modelos. No se cambió nada: revisa tu conexión e inténtalo de nuevo.");
+        progreso.textContent = "";
+        return;
+      }
+      const actuales = new Map(frescos.data.map((p) => [p.id, p]));
+      for (const r of resultados) {
+        const actual = actuales.get(r.producto.id);
+        if (!actual) { r.resultado = "fallida"; r.detalle = "ya no existe en el catálogo"; continue; }
+        const motivo = motivoNoElegibleModelo(accion.tipo, actual);
+        if (motivo) { r.resultado = "sin-cambios"; r.detalle = motivo; continue; }
+        r.version = actual.version;
+      }
+
+      const pendientesEjecutar = resultados.filter((r) => r.resultado === "no-intentada");
+      for (let i = 0; i < pendientesEjecutar.length; i += 1) {
+        if (mia !== generacion) return;
+        const r = pendientesEjecutar[i];
+        const p = r.producto;
+        progreso.textContent = `Aplicando ${i + 1} de ${pendientesEjecutar.length}: ${p.nombre}…`;
+        const operacion = crypto.randomUUID(); // una operación por modelo (deduplicación en el servidor)
+        let respuesta;
+        try { respuesta = await cliente.rpc("fn_admin_estado_producto", { p_id: p.id, p_accion: accion.tipo, p_version: r.version, p_operacion: operacion }); } catch { respuesta = { error: { status: 0 } }; }
+        if (mia !== generacion) return;
+        if (!respuesta.error) {
+          const yaEstaba = respuesta.data.estado === "ya_aplicada";
+          r.resultado = yaEstaba ? "sin-cambios" : "aplicada";
+          if (yaEstaba) r.detalle = "esa operación ya se había aplicado";
+          const enCatalogo = catalogo.find((x) => x.id === p.id);
+          if (enCatalogo) { enCatalogo.activo = Boolean(respuesta.data.activo); enCatalogo.version = respuesta.data.version; enCatalogo.ultima_operacion = operacion; enCatalogo.retirado_en = respuesta.data.retirado ? (enCatalogo.retirado_en || true) : null; }
+          continue;
+        }
+        const tipoError = tipoErrorEstado(respuesta);
+        if (tipoError === "sin-sesion" || tipoError === "sin-permiso") {
+          r.motivo = tipoError;
+          r.resultado = "fallida";
+          r.detalle = tipoError === "sin-sesion" ? "la sesión terminó" : "la cuenta ya no tiene permiso de administración";
+          for (const resto of pendientesEjecutar.slice(i + 1)) { resto.resultado = "no-intentada"; resto.detalle = "no se intentó: se perdió la sesión o el permiso antes de llegar a este modelo"; }
+          break; // sistémico (sesión o permiso): seguir daría el mismo resultado en todos los demás
+        }
+        if (tipoError === "red") {
+          // Respuesta perdida: se comprueba con el MISMO identificador de operación; nunca se repite la escritura.
+          progreso.textContent = `Comprobando ${p.nombre}: se perdió la respuesta del servidor…`;
+          let chk;
+          try { chk = await cliente.from("productos").select("id,version,ultima_operacion,activo,retirado_en").eq("id", p.id).maybeSingle(); } catch { chk = { error: { status: 0 } }; }
+          if (mia !== generacion) return;
+          if (!chk.error && chk.data?.ultima_operacion === operacion) {
+            r.resultado = "aplicada";
+            r.detalle = "comprobado con el identificador de esta operación";
+            const enCatalogo = catalogo.find((x) => x.id === p.id);
+            if (enCatalogo) { enCatalogo.activo = Boolean(chk.data.activo); enCatalogo.version = chk.data.version; enCatalogo.ultima_operacion = operacion; enCatalogo.retirado_en = chk.data.retirado_en ? true : null; }
+          } else if (!chk.error && chk.data && chk.data.version === r.version) {
+            // Sigue sin confirmarse; podría seguir en camino. Se deja lista para «Comprobar otra vez» / «Reintentar»
+            // en su propia tarjeta, con el MISMO identificador (si ya se aplicó, no se repite).
+            r.resultado = "pendiente";
+            r.detalle = "se perdió la respuesta del servidor; no se confirmó. Comprueba o reintenta desde su tarjeta.";
+            operacionesEstado.set(p.id, { accion: accion.tipo, operacion, version: r.version });
+            avisosProducto.set(p.id, { tipo: "aviso", texto: `No se pudo confirmar «${def.boton}» para este modelo (acción por lotes): se perdió la respuesta del servidor.`, acciones: [{ texto: "Comprobar otra vez", accion: "estado-comprobar" }, { texto: "Reintentar", accion: "estado-reintentar" }] });
+          } else if (!chk.error && !chk.data) {
+            r.resultado = "fallida";
+            r.detalle = "ya no existe en el catálogo";
+          } else {
+            r.resultado = "pendiente";
+            r.detalle = chk.error ? "se perdió la respuesta y tampoco pudimos comprobar su estado actual" : "cambió por otra operación mientras tanto; revisa su estado actual antes de repetir la acción";
+          }
+          continue;
+        }
+        if (tipoError === "conflicto") {
+          // Revalida la elegibilidad con datos frescos; no se reintenta a ciegas con la versión nueva.
+          let chk;
+          try { chk = await cliente.from("productos").select("id,version,activo,retirado_en").eq("id", p.id).maybeSingle(); } catch { chk = { error: { status: 0 } }; }
+          if (mia !== generacion) return;
+          const motivoNuevo = !chk.error && chk.data ? motivoNoElegibleModelo(accion.tipo, chk.data) : "";
+          r.resultado = chk.error || !chk.data ? "pendiente" : motivoNuevo ? "sin-cambios" : "pendiente";
+          r.detalle = chk.error ? "otra edición se guardó antes; tampoco pudimos comprobar su estado actual"
+            : !chk.data ? "ya no existe en el catálogo"
+            : motivoNuevo ? motivoNuevo
+            : "otra edición se guardó antes que esta; actualiza el tablero y vuelve a intentarlo";
+          continue;
+        }
+        if (tipoError === "no-existe") { r.resultado = "fallida"; r.detalle = "ya no existe en el catálogo"; continue; }
+        if (tipoError === "datos") {
+          // Lo que falta para publicarla (u otro motivo de validación): se informa, sin completar nada.
+          r.resultado = "pendiente";
+          r.detalle = respuesta.error.message || "no se pudo completar: faltan datos";
+          continue;
+        }
+        r.resultado = "fallida";
+        r.detalle = "el servidor no pudo completar la acción";
+      }
+
+      cerrarDialogo(true);
+      // Las tallas de un modelo ya resuelto (aplicado, o sin cambios porque ya estaba así) salen de la selección;
+      // las de un modelo pendiente, fallido o no intentado quedan seleccionadas, por si se quiere corregir y repetir.
+      const resueltos = new Set(resultados.filter((r) => r.resultado === "aplicada" || r.resultado === "sin-cambios").map((r) => r.producto.id));
+      if (resueltos.size) {
+        const restantes = tallasSeleccionadas();
+        if (restantes) for (const { producto, tallas: ts } of restantes.grupos) if (resueltos.has(producto.id)) for (const t of ts) seleccion.delete(t.id);
+      }
+      const sesionPerdida = resultados.some((r) => r.motivo === "sin-sesion");
+      const sinPermiso = resultados.some((r) => r.motivo === "sin-permiso");
+      const aplicadas = resultados.filter((r) => r.resultado === "aplicada").length;
+      if (sesionPerdida) {
+        generacion += 1;
+        await borrarSesionLocal();
+        mostrarIngreso(`Tu sesión terminó durante la operación. Se aplicó a ${aplicadas} de ${resultados.length} ${resultados.length === 1 ? "modelo" : "modelos"}; revisa el historial al volver a ingresar.`);
+        return;
+      }
+      if (sinPermiso) { const otraVez = await comprobarAcceso(); if (!(await aplicarAcceso(otraVez))) return; }
+
+      const avisoId = anunciarResultado({ ...resumenResultadosModelos(accion, resultados), diferir: true });
+      marcarOcupado(false);
+      await volverAlLugar(accion);
+      iniciarCierreResultado(avisoId);
+    } finally {
+      marcarOcupado(false);
+    }
+  }
+
+  // Resultado REAL por modelo: aplicados, sin cambios, pendientes y fallidos. Nunca "éxito total" si fue parcial.
+  function resumenResultadosModelos(accion, resultados) {
+    const def = ACCIONES_MODELOS[accion.tipo];
+    const previosExcluidos = accion.excluidos || []; // ya eran inelegibles ANTES de abrir el diálogo: no se intentaron
+    const aplicadas = resultados.filter((r) => r.resultado === "aplicada");
+    const sinCambios = resultados.filter((r) => r.resultado === "sin-cambios");
+    const pendientes = resultados.filter((r) => r.resultado === "pendiente");
+    const fallidas = resultados.filter((r) => r.resultado === "fallida");
+    const sinIntentar = resultados.filter((r) => r.resultado === "no-intentada");
+    const total = resultados.length;
+    const completo = pendientes.length === 0 && fallidas.length === 0 && sinIntentar.length === 0;
+    let titulo;
+    let tipo = "ok";
+    if (completo && aplicadas.length === total) titulo = total === 1 ? `Modelo ${def.hecho}` : `${total} modelos ${def.hechas}`;
+    else if (completo && !aplicadas.length) titulo = sinCambios.length === 1 ? "El modelo ya estaba así: no había nada que cambiar" : `Los ${sinCambios.length} modelos ya estaban así: no había nada que cambiar`;
+    else if (completo) titulo = `${aplicadas.length} de ${total} ${total === 1 ? "modelo" : "modelos"} ${def.hechas}; el resto ya estaba así`;
+    else { titulo = `Se aplicó a ${aplicadas.length} de ${total} ${total === 1 ? "modelo" : "modelos"}`; tipo = "aviso"; }
+    const lineas = [];
+    for (const r of aplicadas) lineas.push(`${r.producto.nombre} (${r.producto.codigo_interno}): ${def.hecho}.`);
+    for (const r of sinCambios) lineas.push(`${r.producto.nombre} (${r.producto.codigo_interno}): sin cambios — ${r.detalle}.`);
+    for (const r of pendientes) lineas.push(`${r.producto.nombre} (${r.producto.codigo_interno}): pendiente — ${r.detalle}.`);
+    for (const r of fallidas) lineas.push(`${r.producto.nombre} (${r.producto.codigo_interno}): no se aplicó — ${r.detalle}.`);
+    for (const r of sinIntentar) lineas.push(`${r.producto.nombre} (${r.producto.codigo_interno}): no se intentó — ${r.detalle}.`);
+    for (const c of previosExcluidos) lineas.push(`${c.producto.nombre} (${c.producto.codigo_interno}): no incluido — ${c.motivo}.`);
+    return { titulo, texto: "", lineas, tipo, detalleDe: "modelo" };
   }
 
   // ------------------------------------------------------------------- acciones
@@ -1935,6 +2330,7 @@
     evento.preventDefault();
     const accion = accionAbierta;
     if (!accion || ocupado) return;
+    if (accion.nivel === "modelo") { await ejecutarAccionModelos(accion); return; }
     const parametros = leerParametros(accion.tipo);
     if (!parametros) return;
     accion.ejecutada = true; // al cerrarse el diálogo ya no es una cancelación
@@ -2140,7 +2536,7 @@
   /* Etapa 24: «temporal» (por omisión, los de éxito o sin cambios): se retira solo a los CIERRE_AVISO_MS de terminar
      la acción. «diferir»: quien lo anuncia avisa con iniciarCierreResultado cuando la acción terminó. Devuelve la
      identidad del aviso. Los errores, los parciales y lo no confirmado (tipo «aviso») no se cierran solos. */
-  function anunciarResultado({ titulo, texto = "", lineas = [], tipo = "ok", temporal = tipo === "ok", diferir = false }) {
+  function anunciarResultado({ titulo, texto = "", lineas = [], tipo = "ok", temporal = tipo === "ok", diferir = false, detalleDe = "talla" }) {
     const caja = $("#resultado-accion");
     if (caja.dataset.avisoId) cancelarCierreAviso(caja.dataset.avisoId);
     const id = nuevoIdAviso();
@@ -2161,7 +2557,7 @@
       for (const l of lineas) lista.append(nodo("li", "", l));
       if (tipo === "ok") {
         const plegable = nodo("details", "resultado-detalle");
-        plegable.append(nodo("summary", "", `Ver detalle por talla (${lineas.length})`), lista);
+        plegable.append(nodo("summary", "", `Ver detalle por ${detalleDe} (${lineas.length})`), lista);
         partes.push(plegable);
       } else {
         partes.push(lista);
@@ -2704,6 +3100,7 @@
     // «pointerdown» y no «click»: en Safari de iOS tocar una zona no interactiva no genera «click».
     document.addEventListener("pointerdown", (e) => {
       if (menuTallas && !menuTallas.panel.contains(e.target) && !menuTallas.boton.contains(e.target)) cerrarMenuTallas();
+      if (menuModelos && !menuModelos.panel.contains(e.target) && !menuModelos.boton.contains(e.target)) cerrarMenuModelos();
     });
     document.addEventListener("click", (e) => {
       const talla = e.target.closest("#lista-productos .talla[data-talla-id]");
@@ -2716,6 +3113,15 @@
       }
       const opcion = e.target.closest(".menu-tallas-panel [data-opcion-tallas]");
       if (opcion) { elegirOpcionTallas(opcion); return; }
+      // Etapa 26: «Acciones de modelos» (junto a «Seleccionar tallas visibles»), su propio menú flotante.
+      const abrirMenuModelosBoton = e.target.closest("[data-menu-modelos]");
+      if (abrirMenuModelosBoton) {
+        if (menuModelos?.boton === abrirMenuModelosBoton) cerrarMenuModelos({ enfocar: true });
+        else abrirMenuModelos(abrirMenuModelosBoton);
+        return;
+      }
+      const opcionModelos = e.target.closest(".menu-modelos-panel [data-accion-modelos]");
+      if (opcionModelos) { elegirAccionModelos(opcionModelos); return; }
       const botonFiltro = e.target.closest("#filtros [data-filtro]");
       if (botonFiltro) { if (!ocupado) { filtro = botonFiltro.dataset.filtro; pintarCatalogo(); } return; }
       const accion = e.target.closest("[data-accion]")?.dataset.accion;
@@ -2768,6 +3174,13 @@
         return;
       }
       if (menuTallas && menuTallas.panel.contains(e.target)) { teclaMenuTallas(e); return; }
+      // Etapa 26: teclado del menú «Acciones de modelos».
+      if (e.target.closest?.("[data-menu-modelos]") && (e.key === "ArrowDown" || e.key === "ArrowUp")) {
+        e.preventDefault();
+        abrirMenuModelos(e.target.closest("[data-menu-modelos]"));
+        return;
+      }
+      if (menuModelos && menuModelos.panel.contains(e.target)) { teclaMenuModelos(e); return; }
       if (e.key === "Escape" && panelBarra && !document.querySelector("dialog[open]")) {
         e.preventDefault();
         cerrarPanelBarra({ enfocar: true });

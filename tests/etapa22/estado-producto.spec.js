@@ -161,7 +161,7 @@ test('publicar un modelo oculto válido y volver a ocultarlo desde su tarjeta, s
 });
 
 // ======================================================================== 2. publicación incompleta y retirados
-test('una publicación incompleta se rechaza con su motivo en la tarjeta, sigue oculta y no cambia nada; un retirado no lleva botón', async ({ page }) => {
+test('una publicación incompleta se rechaza con su motivo en la tarjeta, sigue oculta y no cambia nada; un retirado solo ofrece «Restaurar»', async ({ page }) => {
   const id = cat.productos['T22 INCOMPLETO'].id;
   await abrirTablero(page);
   await situar(page, 'T22 INCOMPLETO');
@@ -181,13 +181,13 @@ test('una publicación incompleta se rechaza con su motivo en la tarjeta, sigue 
   expect(await productoDB(id)).toEqual(antesProducto); // ni versión ni operación
   await soloCambio(snap, id);
   expect(await nombresPublicos()).not.toContain('T22 INCOMPLETO');
-  // El aviso se puede cerrar; el modelo retirado no ofrece publicar ni restaurar.
+  // El aviso se puede cerrar; el modelo retirado no ofrece publicar, solo restaurar (etapa 26).
   await aviso(page, 'T22 INCOMPLETO').getByRole('button', { name: 'Cerrar aviso' }).click();
   await expect(aviso(page, 'T22 INCOMPLETO')).toHaveCount(0);
   await page.locator('#filtros').getByRole('button', { name: /^Retiradas/ }).click();
   await expect(estadoDe(page, 'T22 RETIRADO')).toHaveText('Retirado del catálogo');
-  await expect(botonEstado(page, 'T22 RETIRADO')).toHaveCount(0);
-  expect(await tarjeta(page, 'T22 RETIRADO').locator('.producto-botones button').allInnerTexts()).toEqual(['Editar', 'Seleccionar tallas']);
+  await expect(botonEstado(page, 'T22 RETIRADO')).toHaveText('Restaurar');
+  expect(await tarjeta(page, 'T22 RETIRADO').locator('.producto-botones button').allInnerTexts()).toEqual(['Editar', 'Restaurar', 'Seleccionar tallas']);
   expect(problemas).toEqual([]);
 });
 

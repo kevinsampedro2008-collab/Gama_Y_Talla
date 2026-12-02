@@ -1407,6 +1407,8 @@ html.con-dialogo, html.con-dialogo body { overflow: hidden; }
    cada opción («Ninguna» si no hay).
    ===================================================================== */
 .menu-tallas { position: relative; }
+/* Etapa 26: «Acciones de modelos», junto a «Seleccionar tallas visibles». Mismo panel flotante que «menu-tallas». */
+.menu-modelos { position: relative; }
 .menu-tallas-panel {
   position: absolute;
   top: calc(100% + var(--e-1));
@@ -1421,6 +1423,9 @@ html.con-dialogo, html.con-dialogo body { overflow: hidden; }
   background: var(--superficie);
   box-shadow: 0 16px 36px -14px rgb(20 20 20 / 0.4);
 }
+/* «Acciones de modelos» vive al final de la barra de herramientas: se abre hacia la izquierda de su botón
+   (no hacia la derecha, como el «menu-tallas-panel» dentro de cada tarjeta) para no desbordar el escritorio. */
+.menu-modelos-panel { left: auto; right: 0; }
 .menu-tallas-titulo { font-size: 0.9375rem; line-height: 1.3; overflow-wrap: anywhere; }
 .menu-tallas-titulo .codigo { color: var(--tinta-2); white-space: nowrap; }
 .menu-tallas-boton { -webkit-tap-highlight-color: transparent; }
