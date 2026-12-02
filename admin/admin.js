@@ -1332,6 +1332,8 @@
   const TEXTOS_ESTADO = {
     publicar: { boton: "Publicar", ocupado: "Publicando…", hecho: "Publicado: ya se ve en la tienda.", sigue: "El modelo sigue oculto." },
     ocultar: { boton: "Ocultar", ocupado: "Ocultando…", hecho: "Oculto: ya no se ve en la tienda.", sigue: "El modelo sigue publicado." },
+    // Las acciones en lote también usan estos textos al comprobar o reintentar una respuesta perdida.
+    retirar: { boton: "Retirar del catálogo", ocupado: "Retirando…", hecho: "Retirado del catálogo. Se conserva todo y puedes restaurarlo.", sigue: "El modelo sigue en el catálogo." },
     // Etapa 26: restaurar una tarjeta retirada (individual). Vuelve al inventario oculto; publicarla es un paso aparte.
     restaurar: { boton: "Restaurar", ocupado: "Restaurando…", hecho: "Restaurado: vuelve al inventario oculto. Puedes publicarlo con «Publicar».", sigue: "El modelo sigue retirado." }
   };
@@ -1546,7 +1548,7 @@
       if (tipo === "red") { await comprobarEstado(productoId, op, ancla, mia, true); return; }
       operacionesEstado.delete(productoId);
       if (tipo === "conflicto") {
-        await terminarEstado(productoId, { tipo: "aviso", texto: `Otra edición de esta zapatilla se guardó antes que tu cambio. No se cambió nada: cargamos su estado actual. Si todavía quieres ${op.accion === "publicar" ? "publicarla" : "ocultarla"}, vuelve a pulsar el botón.`, acciones: [] }, { recargar: true, ancla });
+        await terminarEstado(productoId, { tipo: "aviso", texto: `Otra edición de esta zapatilla se guardó antes que tu cambio. No se cambió nada: cargamos su estado actual. Si todavía quieres ${op.accion}la, vuelve a pulsar el botón.`, acciones: [] }, { recargar: true, ancla });
         return;
       }
       if (tipo === "no-existe") {
@@ -1673,6 +1675,7 @@
   };
   // Por qué un modelo NO es elegible para esta acción ahora mismo ("" = sí es elegible).
   function motivoNoElegibleModelo(tipo, p) {
+    if (operacionesEstado.has(p.id)) return "tiene una operación sin confirmar: compruébala o reinténtala desde su tarjeta";
     if (tipo === "publicar") return p.retirado_en ? "está retirado: restáuralo antes de publicarlo" : p.activo ? "ya está publicado" : "";
     if (tipo === "ocultar") return p.retirado_en ? "está retirado" : !p.activo ? "ya está oculto" : "";
     if (tipo === "retirar") return p.retirado_en ? "ya está retirado" : "";
@@ -1903,11 +1906,12 @@
             r.detalle = "comprobado con el identificador de esta operación";
             const enCatalogo = catalogo.find((x) => x.id === p.id);
             if (enCatalogo) { enCatalogo.activo = Boolean(chk.data.activo); enCatalogo.version = chk.data.version; enCatalogo.ultima_operacion = operacion; enCatalogo.retirado_en = chk.data.retirado_en ? true : null; }
-          } else if (!chk.error && chk.data && chk.data.version === r.version) {
-            // Sigue sin confirmarse; podría seguir en camino. Se deja lista para «Comprobar otra vez» / «Reintentar»
-            // en su propia tarjeta, con el MISMO identificador (si ya se aplicó, no se repite).
+          } else if (chk.error || (chk.data && chk.data.version === r.version)) {
+            // Aunque también falle la lectura, la escritura podría seguir en camino: se conserva la operación.
+            // «Comprobar otra vez» / «Reintentar» usan el MISMO identificador (si ya se aplicó, no se repite).
             r.resultado = "pendiente";
-            r.detalle = "se perdió la respuesta del servidor; no se confirmó. Comprueba o reintenta desde su tarjeta.";
+            r.detalle = chk.error ? "se perdió la respuesta y tampoco pudimos comprobar su estado actual. Comprueba o reintenta desde su tarjeta."
+              : "se perdió la respuesta del servidor; no se confirmó. Comprueba o reintenta desde su tarjeta.";
             operacionesEstado.set(p.id, { accion: accion.tipo, operacion, version: r.version });
             avisosProducto.set(p.id, { tipo: "aviso", texto: `No se pudo confirmar «${def.boton}» para este modelo (acción por lotes): se perdió la respuesta del servidor.`, acciones: [{ texto: "Comprobar otra vez", accion: "estado-comprobar" }, { texto: "Reintentar", accion: "estado-reintentar" }] });
           } else if (!chk.error && !chk.data) {
@@ -1915,7 +1919,7 @@
             r.detalle = "ya no existe en el catálogo";
           } else {
             r.resultado = "pendiente";
-            r.detalle = chk.error ? "se perdió la respuesta y tampoco pudimos comprobar su estado actual" : "cambió por otra operación mientras tanto; revisa su estado actual antes de repetir la acción";
+            r.detalle = "cambió por otra operación mientras tanto; revisa su estado actual antes de repetir la acción";
           }
           continue;
         }
