@@ -40,7 +40,7 @@ const INMUTABLE = 'public, max-age=31536000, immutable';
 
 // ---------------------------------------------------------------- lista explícita de archivos
 const ARCHIVOS = [
-  'index.html', 'styles.css', 'app.js', 'favicon.svg',
+  'index.html', 'styles.css', 'app.js', 'favicon.svg', 'assets/js/precios.js',
   'data/guias-tallas.json',
   'privacidad/index.html', 'privacidad/privacidad.css',
   'assets/css/catalog-intro.css',
@@ -213,7 +213,7 @@ export function construir({ raiz = RAIZ_REPO, salida, env = process.env } = {}) 
 // archivos versionados de _headers existen y son los únicos «immutable».
 export function verificarPaquete(destino, versionados) {
   const problemas = [];
-  const fuentes = ['index.html', 'styles.css', 'app.js', 'assets/js/catalog-intro.js', 'assets/js/catalog-intro-escena.js', 'assets/css/catalog-intro.css', 'admin/index.html', 'admin/admin.js', 'admin/editor.js', 'admin/fotos.js', 'admin/admin.css', 'admin/texto-proveedor.js', 'admin/importador.js', 'admin/separar-publicaciones.js', 'admin/borradores.js', 'admin/categorias.js', 'admin/catalogo-pdf.js', 'admin/inventario.js', 'admin/novedades.js', 'admin/leer-zip.js', 'admin/exportacion-chat.js', 'admin/importar-chat.js', 'admin/plazo.js', 'admin/desplazamiento.js', 'admin/sugerir-colores.js', 'admin/visor-foto.js', 'admin/leer-captura.js']
+  const fuentes = ['index.html', 'styles.css', 'app.js', 'assets/js/precios.js', 'assets/js/catalog-intro.js', 'assets/js/catalog-intro-escena.js', 'assets/css/catalog-intro.css', 'admin/index.html', 'admin/admin.js', 'admin/editor.js', 'admin/fotos.js', 'admin/admin.css', 'admin/texto-proveedor.js', 'admin/importador.js', 'admin/separar-publicaciones.js', 'admin/borradores.js', 'admin/categorias.js', 'admin/catalogo-pdf.js', 'admin/inventario.js', 'admin/novedades.js', 'admin/leer-zip.js', 'admin/exportacion-chat.js', 'admin/importar-chat.js', 'admin/plazo.js', 'admin/desplazamiento.js', 'admin/sugerir-colores.js', 'admin/visor-foto.js', 'admin/leer-captura.js']
     .filter((f) => fs.existsSync(path.join(destino, f)));
   const trabajadorWebp = path.join(destino, RUTA_TRABAJADOR_WEBP);
   if (!fs.existsSync(trabajadorWebp)) problemas.push(`Falta ${RUTA_TRABAJADOR_WEBP} en el paquete.`);

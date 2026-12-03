@@ -115,6 +115,8 @@
   const NOMBRES_CAMPO = { marca: "marca", modelo: "modelo", publico: "público", precio: "precio del proveedor", tallas: "tallas", color: "color", venta: "precio de venta", colores: "cantidad de colores", referencia: "referencia del proveedor" };
   // Valor de «Sin cambiar» en los ajustes por lote (distinto de «Sin indicar» de la guía, que es "").
   const CONSERVAR = "conservar";
+  const DESCUENTOS = [[CONSERVAR, "Sin cambiar"], ["fijar", "Establecer precio anterior"], ["quitar", "Quitar descuento"]];
+  const NOVEDADES = [[CONSERVAR, "Sin cambiar"], ["marcar", "Marcar como nuevo ingreso"], ["quitar", "Quitar la etiqueta de nuevo ingreso"]];
 
   // ------------------------------------------------------------------ estado
   let lote = null;          // { fichas, margen, categoria, segmento, publico, erroresAjustes, resumenAjustes, destinos, avisoDestinos, reparto }
@@ -153,12 +155,13 @@
     const base = { id: uuid(), ambito: ambitoActual, creado: new Date().toISOString(), instantaneas: {}, perfilLote: CLAVE_GENERAL, pegado: null };
     if (perfilElegido) base.perfilLote = guardarInstantanea(base, perfilElegido);
     return { ...base, fichas: [fichaNueva(base.perfilLote)], margen: "", categoria: "", segmento: CONSERVAR, publico: CONSERVAR, plazo: { modo: "conservar", dias: "" }, forma: CONSERVAR,
+      descuento: CONSERVAR, anterior: "", novedad: CONSERVAR,
       ajustesAbiertos: false, erroresAjustes: {}, resumenAjustes: null, destinos: null, avisoDestinos: "" };
   }
   function fichaNueva(perfil = lote?.perfilLote || CLAVE_GENERAL) {
     return {
       clave: nuevaClave("f"), id: uuid(), seleccionada: true,
-      marca: "", modelo: "", publico: "", categoria: "", segmento: "",
+      marca: "", modelo: "", publico: "", categoria: "", segmento: "", nuevoIngreso: false,
       editados: new Set(), revisar: new Set(), colores: [colorNuevo()],
       estado: "borrador", mensaje: "", codigo: "", pendiente: null, operaciones: new Set(), ultimaOperacion: null,
       decisionCatalogo: false, distintaDe: new Set(), errores: [],
@@ -183,7 +186,7 @@
       // Etapa 20: color preparado a partir de la publicación de otro color de la ficha («(2 colores)»):
       // propone sus tallas y su precio mientras no se corrijan a mano ni tenga su propio mensaje.
       preparado: false, origen: "",
-      clave: nuevaClave("c"), id: uuid(), texto: "", color: "", proveedor: "", venta: "", ventaManual: false,
+      clave: nuevaClave("c"), id: uuid(), texto: "", color: "", proveedor: "", venta: "", anterior: "", ventaManual: false,
       tallasTexto: "", muestra: "", errorTono: "", forma: "circulo", fotos: [], editados: new Set(), revisar: new Set(), notas: [], omitido: null,
       // Etapa 19: el mensaje dice «todas las tallas» sin tallas concretas: las tallas salen de la regla
       // del proveedor según el público de la ficha (y cambian con él mientras no se escriban a mano).
@@ -532,7 +535,7 @@
     s.open = Boolean(lote.ajustesAbiertos);
     const resumen = nodo("summary", "importador-ajustes-resumen");
     resumen.append(nodo("span", "importador-ajustes-titulo", "Ajustes para varias fichas"),
-      nodo("span", "importador-ajustes-pista", "Público, categoría, guía de tallas, precio de venta, cómo mostrar los colores y duración, para todas las fichas marcadas, de una vez."));
+      nodo("span", "importador-ajustes-pista", "Público, categoría, guía de tallas, precio de venta, descuento, nuevo ingreso, cómo mostrar los colores y duración, para todas las fichas marcadas, de una vez."));
     const nota = nodo("p", "editor-nota", "Elige las fichas que recibirán los ajustes y solo lo que quieras cambiar. Lo que quede «Sin cambiar» o vacío no se toca. Esta elección es independiente de «Incluir en el guardado»: se guarda después, con «Guardar lote como oculto».");
     const seleccion = pintarDestinos();
 
@@ -572,9 +575,63 @@
     const plazo = P().campo({ nodo, id: "imp-lote-plazo", clave: "lote", eleccion: eleccionPlazo(lote.plazo, true), conservar: true, error: lote.erroresAjustes?.plazo || "",
       ayuda: "Solo para las zapatillas nuevas de este lote (nunca cambia productos existentes). «Sin cambiar»: cada ficha conserva la suya; las elegidas a mano se conservan. El plazo empieza al publicarlas.",
       bloqueado: plazoServidor === false ? "Este servidor todavía no admite la duración de la publicación (falta la migración 20261126010000)." : "" });
-    s.append(resumen, nota, seleccion, publico, categoria, guia, margen, pintarFormaLote(), plazo, acciones);
+    const descuento = radios({ nombre: "imp-descuento", leyenda: "Descuento", opciones: DESCUENTOS, valor: lote.descuento, datos: { lote: "descuento" } });
+    const anterior = campo({ id: "imp-lote-anterior", etiqueta: "Precio anterior (COP)", valor: lote.anterior, modo: "numeric", datos: { lote: "anterior" } });
+    anterior.hidden = lote.descuento !== "fijar";
+    $("input", anterior).disabled = anterior.hidden;
+    const novedad = radios({ nombre: "imp-novedad", leyenda: "Nuevo ingreso", opciones: NOVEDADES, valor: lote.novedad, datos: { lote: "novedad" } });
+    s.append(resumen, nota, seleccion, publico, categoria, guia, margen, descuento, anterior, novedad, previaDescuentos(), pintarFormaLote(), plazo, acciones);
     return s;
   }
+  function importeAnterior(texto) {
+    const limpio = String(texto).trim();
+    if (!limpio) return 0;
+    if (!/^(?:[0-9]+|[0-9]{1,3}(?:\.[0-9]{3})+)$/.test(limpio)) return NaN;
+    return Number(limpio.replaceAll(".", ""));
+  }
+
+  function errorDescuento(venta, anterior, establecer = false) {
+    const limite = comun().LIM.precioMax;
+    if (!Number.isInteger(anterior) || anterior < 0 || anterior > limite || (establecer && !anterior)) {
+      return "Escribe un precio anterior real en pesos enteros, dentro del límite.";
+    }
+    if (!anterior) return "";
+    if (!Number.isInteger(venta) || venta <= 0 || venta > limite) return "Fija un precio de venta válido y mayor que cero.";
+    if (anterior <= venta) return "El precio anterior debe ser mayor que la venta.";
+    return "";
+  }
+
+  function ventaConMargen(c, margen) {
+    const costo = comun().entero(c.proveedor);
+    return margen !== null && !c.ventaManual && costo > 0 ? costo + margen : comun().entero(c.venta);
+  }
+
+  function comprobarDescuentos(fichas, margen) {
+    const filas = [];
+    for (const f of fichas) for (const [i, c] of f.colores.entries()) {
+      const venta = ventaConMargen(c, margen);
+      const anterior = lote.descuento === "quitar" ? 0 : importeAnterior(lote.descuento === "fijar" ? lote.anterior : c.anterior);
+      const error = errorDescuento(venta, anterior, lote.descuento === "fijar");
+      filas.push({ nombre: `Ficha ${numero(f)} · ${c.color.trim() || "Variante"} (${i + 1})`, venta, anterior, error });
+    }
+    return filas;
+  }
+
+  function previaDescuentos() {
+    const caja = nodo("div", "importador-previa");
+    caja.id = "imp-previa-descuentos";
+    const fichas = fichasDestino();
+    if (lote.descuento === CONSERVAR && (!String(lote.margen).trim() || !fichas.some((f) => f.colores.some((c) => c.anterior.trim())))) return caja;
+    const margen = String(lote.margen).trim() ? comun().entero(lote.margen) : null;
+    caja.append(nodo("strong", "", "Vista previa por color"));
+    for (const { nombre, venta, anterior, error } of comprobarDescuentos(fichas, margen)) {
+      const precio = venta > 0 ? formatoPesos(venta) : "por fijar";
+      const detalle = anterior > 0 ? `Anterior ${formatoPesos(anterior)} · ${window.GamaTallaPrecios.descuento(venta, anterior)} % de descuento` : "Sin descuento";
+      caja.append(nodo("p", error ? "campo-error" : "campo-ayuda", `${nombre} · Venta ${precio} · ${error || detalle}`));
+    }
+    return caja;
+  }
+
   /* «Cómo mostrar los colores» para todos los colores de las fichas elegidas: «Sin cambiar» (cada color conserva la
      suya), «Círculo de color» o «Foto de la zapatilla» (la foto principal de cada color). Es el mismo dato que «Cómo
      mostrar este color» de cada color (forma_muestra al guardar); sin la migración 20261117010000 queda bloqueado. */
@@ -1388,7 +1445,17 @@
         datos: { color: c.clave, ccampo: "proveedor" } }),
       campo({ id: `imp-${c.clave}-venta`, etiqueta: "Precio de venta (COP)", valor: c.venta, modo: "numeric", obligatorio: true, revisar: c.revisar.has("venta"),
         ayuda: textoVenta(c), datos: { color: c.clave, ccampo: "venta" } }));
-    datos.push(filaA, filaB);
+    datos.push(filaA, filaB, campo({ id: `imp-${c.clave}-anterior`, etiqueta: "Precio anterior (COP)", valor: c.anterior, modo: "numeric",
+      ayuda: "Introduce el precio anterior real. Déjalo vacío para quitar el descuento.", datos: { color: c.clave, ccampo: "anterior" } }));
+    if (i === 0) {
+      const etiquetaNuevo = nodo("label", "casilla");
+      const check = nodo("input");
+      check.type = "checkbox";
+      check.checked = f.nuevoIngreso;
+      Object.assign(check.dataset, { ficha: f.clave, fcampo: "nuevoIngreso" });
+      etiquetaNuevo.append(check, nodo("span", "", "Nuevo ingreso"));
+      datos.push(etiquetaNuevo);
+    }
     // Etapa 21: precio de venta sugerido por el catálogo PDF, aparte del coste y del precio elegido.
     if (c.pdf?.ventaSugerida) {
       const sugerido = nodo("div", "importador-sugerido");
@@ -2788,6 +2855,8 @@
       if (k && nombres.has(k)) errores.push({ campo: `imp-${c.clave}-color`, mensaje: `Dos colores se llaman ${k}: cambia uno.` });
       nombres.add(k);
       const venta = C.entero(c.venta);
+      const error = errorDescuento(venta, importeAnterior(c.anterior));
+      if (error) errores.push({ campo: `imp-${c.clave}-anterior`, mensaje: `${nombre} · ${error}` });
       exigir(String(c.venta).trim() && Number.isFinite(venta) && venta > 0 && venta <= C.LIM.precioMax, `imp-${c.clave}-venta`, `Fija el precio de venta de ${nombre} (número entero de pesos).`);
       const proveedor = C.entero(c.proveedor);
       exigir(Number.isFinite(proveedor) && proveedor >= 0 && proveedor <= C.LIM.precioMax, `imp-${c.clave}-proveedor`, `El precio del proveedor de ${nombre} debe ser un número entero de pesos.`);
@@ -2804,13 +2873,13 @@
   function datosFicha(f) {
     return {
       id: f.id, codigo_interno: "", publico: f.publico, nombre: mayus(f.modelo.trim()), marca: mayus(f.marca.trim()), categoria: mayus(f.categoria.trim()),
-      referencia_proveedor: String(f.referencia || "").trim().slice(0, 60) || null, descripcion: null, segmento: f.segmento || null, destacado: false, nuevo_ingreso: false, orden: 0,
+      referencia_proveedor: String(f.referencia || "").trim().slice(0, 60) || null, descripcion: null, segmento: f.segmento || null, destacado: false, nuevo_ingreso: f.nuevoIngreso, orden: 0,
       ...(plazoServidor === true && P().valorDe(f.plazo).valor ? { dias_publicacion: P().valorDe(f.plazo).valor } : {}),
       variantes: f.colores.map((c, i) => {
         const variante = {
           id: c.id, codigo_variante: "", color: mayus(c.color.trim()), referencia_variante: null,
           muestra_color: c.muestra.trim() ? c.muestra.trim().toLowerCase() : null, forma_muestra: comun().formaValida(c.forma),
-          precio: comun().entero(c.venta), precio_anterior: 0, activa: true, orden: i,
+          precio: comun().entero(c.venta), precio_anterior: importeAnterior(c.anterior), activa: true, orden: i,
           tallas: texto().leerCampoTallas(c.tallasTexto).tallas.map((t) => ({ talla: t, activa: true })),
           fotos: c.fotos.filter((x) => x.estado === "subida").map((x) => ({ ruta: x.ruta, alt: null }))
         };
@@ -3096,6 +3165,7 @@
         ? `La ficha ${numero(f)} (elegida para los ajustes) se agrupó con la ${numero(destino)}, que no está elegida: márcala si quieres ajustarla.`
         : `Los colores de la ficha ${numero(f)} pasaron a la ${numero(destino)}, que está elegida para los ajustes.`;
     }
+    const etiquetaDistinta = destino.nuevoIngreso !== f.nuevoIngreso;
     destino.colores.push(...f.colores);
     destino.pendiente = null;
     aplicarRegla(destino); // los colores movidos toman el público de la ficha elegida
@@ -3107,7 +3177,7 @@
     // Etapa 24: todos sus colores están a la vista (sin abrir ninguno).
     document.getElementById(`imp-${ultimo.clave}-titulo`)?.scrollIntoView({ block: "center" });
     document.getElementById(`imp-${ultimo.clave}-color`)?.focus({ preventScroll: true });
-    mensaje(`Agrupado: la ficha ${numero(destino)} tiene ahora ${destino.colores.length} colores.`, "ok");
+    mensaje(`Agrupado: la ficha ${numero(destino)} tiene ahora ${destino.colores.length} colores.${etiquetaDistinta ? ` Se conservó «Nuevo ingreso» de la ficha de destino (${destino.nuevoIngreso ? "sí" : "no"}).` : ""}`, "ok");
   }
 
   function separar(c) {
@@ -3117,7 +3187,7 @@
     ficha.colores = ficha.colores.filter((x) => x !== color);
     ficha.pendiente = null;
     const nueva = fichaNueva();
-    Object.assign(nueva, { marca: ficha.marca, modelo: ficha.modelo, publico: ficha.publico, categoria: ficha.categoria, segmento: ficha.segmento, colores: [color],
+    Object.assign(nueva, { marca: ficha.marca, modelo: ficha.modelo, publico: ficha.publico, categoria: ficha.categoria, segmento: ficha.segmento, nuevoIngreso: ficha.nuevoIngreso, colores: [color],
       perfil: ficha.perfil, origenCategoria: ficha.origenCategoria });
     nueva.editados = new Set(["marca", "modelo", "publico", ...(ficha.editados.has("categoria") ? ["categoria"] : [])]);
     // Separarla es decidir que es otra zapatilla: no se vuelve a proponer agruparla.
@@ -3138,7 +3208,7 @@
     ficha.colores = ficha.colores.filter((x) => x !== color);
     ficha.pendiente = null;
     const nueva = fichaNueva(ficha.perfil);
-    Object.assign(nueva, { marca: ficha.marca, modelo: ficha.modelo, publico: ficha.publico, categoria: ficha.categoria, segmento: ficha.segmento, colores: [color], origenCategoria: ficha.origenCategoria });
+    Object.assign(nueva, { marca: ficha.marca, modelo: ficha.modelo, publico: ficha.publico, categoria: ficha.categoria, segmento: ficha.segmento, nuevoIngreso: ficha.nuevoIngreso, colores: [color], origenCategoria: ficha.origenCategoria });
     nueva.editados = new Set(["marca", "modelo", "publico", ...(ficha.editados.has("categoria") ? ["categoria"] : [])]);
     lote.fichas.splice(lote.fichas.indexOf(ficha) + 1, 0, nueva);
     if (lote.destinos) lote.avisoDestinos = `La ficha ${numero(nueva)} (separada de la ${numero(ficha)}) es nueva y no está elegida para los ajustes: márcala si quieres ajustarla.`;
@@ -3232,12 +3302,19 @@
       mensaje(texto, "aviso");
       document.querySelector(foco)?.focus();
     };
-    if (!publico && !categoria && segmento === null && margen === null && plazo.valor === undefined && !forma) {
-      avisar("Elige al menos un ajuste: público, categoría, guía de tallas, importe a sumar al precio del proveedor, cómo mostrar los colores o duración de la publicación.", "#imp-lote-publico input:checked");
+    if (!publico && !categoria && segmento === null && margen === null && plazo.valor === undefined && !forma && lote.descuento === CONSERVAR && lote.novedad === CONSERVAR) {
+      avisar("Elige al menos un ajuste: público, categoría, guía de tallas, importe a sumar al precio del proveedor, cómo mostrar los colores o duración de la publicación. También puedes elegir descuento o nuevo ingreso.", "#imp-lote-publico input:checked");
       return;
     }
     if (!marcadas.length) { avisar("Marca al menos una ficha en «Fichas que recibirán los ajustes».", "#imp-destinos input:not(:disabled)"); return; }
 
+    if (lote.descuento !== CONSERVAR || margen !== null) {
+      const errores = comprobarDescuentos(marcadas, margen).filter((p) => p.error);
+      if (errores.length) {
+        avisar(errores.map(({ nombre, error }) => `${nombre} · ${error}`).join(" "), lote.descuento === "fijar" ? "#imp-lote-anterior" : "#imp-margen");
+        return;
+      }
+    }
     let aplicados = 0;
     let manuales = 0;
     let adoptados = 0; // etapa 21: precio de venta sugerido del PDF, adoptado tal cual
@@ -3247,6 +3324,8 @@
     let coloresForma = 0;   // colores que reciben la presentación elegida (todos los de las fichas elegidas)
     let sinFotoForma = 0;   // de ellos, con «Foto de la zapatilla» y aún sin foto principal
     for (const f of marcadas) {
+      if (lote.novedad !== CONSERVAR) f.nuevoIngreso = lote.novedad === "marcar";
+      if (lote.descuento !== CONSERVAR) for (const c of f.colores) c.anterior = lote.descuento === "fijar" ? lote.anterior.trim() : "";
       // Todos los colores de la ficha (también los de otras páginas o no abiertos): se cambia su dato, no lo pintado.
       // Solo la presentación: la foto, el tono del círculo y lo demás del color quedan como estaban.
       if (forma) {
@@ -3285,6 +3364,8 @@
     (publico ? lote.fichas : marcadas).forEach(repintarFicha);
 
     const hechos = [];
+    if (lote.descuento !== CONSERVAR) hechos.push(lote.descuento === "fijar" ? `precio anterior ${formatoPesos(importeAnterior(lote.anterior))}` : "descuento quitado");
+    if (lote.novedad !== CONSERVAR) hechos.push(lote.novedad === "marcar" ? "nuevo ingreso marcado" : "etiqueta de nuevo ingreso quitada");
     if (publico) hechos.push(`público ${C.PUBLICOS.find(([v]) => v === publico)[1]}`);
     if (categoria) hechos.push(`categoría ${categoria}`);
     if (segmento !== null) hechos.push(`guía de tallas «${segmento ? C.SEGMENTOS.find(([v]) => v === segmento)[1] : "Sin indicar"}»`);
@@ -3864,7 +3945,7 @@
   function fichaVacia(f) {
     const c = f.colores[0];
     return editable(f) && f.colores.length === 1 && !f.marca.trim() && !f.modelo.trim() && !f.categoria.trim() && !f.publico && !f.editados.size
-      && !c.texto.trim() && !c.fotos.length && !c.color.trim() && !String(c.proveedor).trim() && !String(c.venta).trim() && !c.tallasTexto.trim() && !c.editados.size;
+      && !f.nuevoIngreso && !c.anterior && !c.texto.trim() && !c.fotos.length && !c.color.trim() && !String(c.proveedor).trim() && !String(c.venta).trim() && !c.tallasTexto.trim() && !c.editados.size;
   }
   const recorte = (t, n) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 
@@ -5147,12 +5228,12 @@
   /* Etapa 20: cualquier trabajo cuenta, aunque todavía no haya mensaje ni modelo: un dato escrito o
      elegido a mano en la ficha (marca, categoría, público, guía, cantidad de colores…) o en un color
      (nombre, precios, tallas, tono, forma, fotos), o un color preparado. */
-  const colorConContenido = (c) => Boolean(c.texto.trim() || c.fotos.length || c.color.trim() || String(c.proveedor).trim() || String(c.venta).trim()
+  const colorConContenido = (c) => Boolean(c.anterior || c.texto.trim() || c.fotos.length || c.color.trim() || String(c.proveedor).trim() || String(c.venta).trim()
     || c.tallasTexto.trim() || String(c.muestra).trim() || c.forma !== "circulo" || c.editados.size || c.preparado || Boolean(c.captura));
-  const conContenido = (f) => Boolean(f.modelo.trim() || f.marca.trim() || f.categoria.trim() || f.segmento || f.editados.size || String(f.referencia || "").trim()
+  const conContenido = (f) => Boolean(f.nuevoIngreso || f.modelo.trim() || f.marca.trim() || f.categoria.trim() || f.segmento || f.editados.size || String(f.referencia || "").trim()
     || String(f.coloresPedidos ?? "").trim() || f.colores.length > 1 || f.colores.some(colorConContenido));
   // Ajustes del lote elegidos (aunque aún no haya fichas con datos): también son trabajo que recuperar.
-  const ajustesDe = (l) => Boolean(String(l.margen).trim() || String(l.categoria).trim() || l.segmento !== CONSERVAR || l.publico !== CONSERVAR
+  const ajustesDe = (l) => Boolean(l.descuento !== CONSERVAR || l.novedad !== CONSERVAR || String(l.margen).trim() || String(l.categoria).trim() || l.segmento !== CONSERVAR || l.publico !== CONSERVAR
     || l.destinos !== null || l.perfilLote !== CLAVE_GENERAL || (l.plazo && l.plazo.modo !== "conservar") || formaDeLote(l) !== CONSERVAR);
   // Los ajustes solo son trabajo pendiente mientras quede alguna ficha sin guardar a la que aplicarlos: en un
   // lote con todas sus fichas ya en Supabase, los ajustes ya se aplicaron y se guardaron.
@@ -5304,6 +5385,11 @@
     l.plazo = eleccionPlazo(l.plazo, true);
     // Cómo mostrar los colores en los ajustes del lote: los borradores y respaldos anteriores abren en «Sin cambiar».
     l.forma = formaDeLote(l);
+    l.descuento ??= CONSERVAR;
+    l.novedad ??= CONSERVAR;
+    l.anterior ??= "";
+    exigir(DESCUENTOS.some(([k]) => k === l.descuento) && NOVEDADES.some(([k]) => k === l.novedad)
+      && cadenaHasta(l.anterior, 400), "Los ajustes de descuento y nuevo ingreso no son válidos.");
     for (const f of l.fichas) {
       exigir(f && RE_CLAVE.test(f.clave) && UUID.test(f.id) && ESTADOS_FICHA.has(f.estado), "Una ficha no es válida.");
       for (const k of ["marca", "modelo", "categoria", "segmento"]) exigir(cadenaHasta(f[k] ?? "", 200), `Una ficha tiene un ${k} no válido.`);
@@ -5314,6 +5400,8 @@
       if (f.coloresPedidos === undefined || f.coloresPedidos === null) f.coloresPedidos = "";
       // Etapa 24: duración de la publicación. Los borradores anteriores no la tienen: sin vencimiento.
       f.plazo = eleccionPlazo(f.plazo);
+      f.nuevoIngreso ??= false;
+      exigir(typeof f.nuevoIngreso === "boolean", "La etiqueta de nuevo ingreso no es válida.");
       exigir(cadenaHasta(String(f.coloresPedidos), 10), "Una ficha tiene una cantidad de colores no válida.");
       exigir(Array.isArray(f.colores) && f.colores.length >= 1 && f.colores.length <= 40, "Una ficha tiene una lista de colores no válida.");
       exigir(!f.pendiente || (UUID.test(f.pendiente.operacion) && typeof f.pendiente.huella === "string" && f.pendiente.datos), "Una operación de guardado no es válida.");
@@ -5321,6 +5409,8 @@
       if (!Array.isArray(f.errores)) f.errores = [];
       for (const c of f.colores) {
         exigir(c && RE_CLAVE.test(c.clave) && UUID.test(c.id) && cadenaHasta(c.texto ?? "", 4000) && cadenaHasta(c.original ?? "", 20000), "Un color no es válido.");
+        c.anterior ??= "";
+        exigir(cadenaHasta(c.anterior, 400), "El precio anterior del borrador no es válido.");
         for (const k of ["color", "proveedor", "venta", "tallasTexto", "muestra"]) exigir(cadenaHasta(String(c[k] ?? ""), 400), "Un color no es válido.");
         exigir(c.editados instanceof Set && c.revisar instanceof Set, "Un color no es válido.");
         exigir(Array.isArray(c.fotos) && c.fotos.length <= fotos().LIMITES.fotosPorColor, "Un color tiene demasiadas fotos.");
@@ -6361,6 +6451,15 @@
     if (n.dataset.lote) {
       if (n.type === "radio" && !n.checked) return;
       lote[n.dataset.lote] = n.value;
+      if (n.dataset.lote === "descuento") {
+        const entrada = $("#imp-lote-anterior");
+        if (entrada) {
+          entrada.disabled = lote.descuento !== "fijar";
+          entrada.closest(".campo").hidden = entrada.disabled;
+        }
+        $("#imp-previa-descuentos")?.replaceWith(previaDescuentos());
+      }
+      else if (["anterior", "margen"].includes(n.dataset.lote)) $("#imp-previa-descuentos")?.replaceWith(previaDescuentos());
       return;
     }
     if (n.dataset.fcampo) {
@@ -6437,6 +6536,7 @@
       const mapaRevisar = { proveedor: "precio", tallasTexto: "tallas", color: "color" };
       if (mapaRevisar[k]) { c.editados.add(k === "tallasTexto" ? "tallas" : k); c.revisar.delete(mapaRevisar[k]); }
       if (k === "proveedor" && !c.ventaManual) ventaAutomatica(c);
+      if (["venta", "proveedor", "anterior"].includes(k)) $("#imp-previa-descuentos")?.replaceWith(previaDescuentos());
       programar(`color-${c.clave}`, () => repintarFicha(f), 400);
     }
   }

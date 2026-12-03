@@ -2160,6 +2160,11 @@ li.importador-pdf-candidato { grid-template-columns: 4rem minmax(0, 1fr); }
    Rediseño (2) · vistas del importador, barra con menú y selector de colores
    ===================================================================== */
 /* Una vista a la vez: lo demás sigue en la página (oculto) y cuenta para validar, guardar y respaldar. */
+.importador-previa { display: grid; gap: .4rem; margin-block: .8rem; overflow-wrap: anywhere; }
+.importador-previa:empty { display: none; }
+.importador-previa p { margin: 0; }
+.importador-ajustes .campo[hidden] { display: none; }
+
 #importador[data-vista="importar"] #importador-cuerpo > :is(#imp-revisar-vacio, #imp-pegado, #imp-chat, #imp-pdf, #imp-lote-inicio, #imp-ajustes, #imp-sugerir, #imp-reparto, #imp-fichas, #imp-fichas-zona, .importador-agregar, #imp-novedades),
 #importador[data-vista="revisar"] #importador-cuerpo > :is(#imp-entrada, #imp-lote-inicio, #imp-ajustes, #imp-sugerir, #imp-reparto, #imp-fichas, #imp-fichas-zona, .importador-agregar, #imp-novedades),
 #importador[data-vista="lote"] #importador-cuerpo > :is(#imp-entrada, #imp-revisar-vacio, #imp-pegado, #imp-chat, #imp-pdf, #imp-novedades),

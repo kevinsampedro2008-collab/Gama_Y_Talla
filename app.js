@@ -650,7 +650,7 @@ function compararTallas(a, b) {
 
 const slug = (valor) => normalizarTexto(valor).replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
 const enteroPositivo = (valor) => Math.max(0, Math.round(Number(valor) || 0));
-const calcularDescuento = (precio, anterior) => (precio > 0 && anterior > precio ? Math.round((1 - precio / anterior) * 100) : 0);
+const calcularDescuento = window.GamaTallaPrecios.descuento;
 const definido = (valor) => valor !== undefined && valor !== null && valor !== "";
 
 // Primera lista de fotos que tenga contenido (variante → producto → respaldo).
