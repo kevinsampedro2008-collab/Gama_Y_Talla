@@ -54,7 +54,7 @@ test('captura real de ONCLOUD: lectura, recorte y aplicación a la ficha', async
   // siempre: entonces la referencia queda marcada «Revisar», que es lo que debe pasar con un dato dudoso.
   if (test.info().project.name === 'firefox') await expect(campoLeido(page, 'referencia')).toHaveClass(/es-dudoso/);
   else await expect(campoLeido(page, 'referencia')).not.toHaveClass(/es-dudoso/);
-  await expect(campoLeido(page, 'marca').locator('.leer-captura-leido')).toHaveText('—');
+  await expect(campoLeido(page, 'marca').locator('.leer-captura-leido')).toHaveText('ONCLOUD');
   await expect(campoLeido(page, 'color').locator('.leer-captura-leido')).toHaveText('—');
   const texto = await v.locator('#leer-captura-texto').inputValue();
   expect(texto.split('\n')[0]).toBe('ONCLOUD DAMA TALLA EUR 36 AL EUR 39');

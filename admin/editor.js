@@ -323,7 +323,7 @@
           exigir(false, campoCodigo, `Dos colores tienen el mismo código ${codigoV}.`);
         } else if (enOtra) exigir(false, campoCodigo, `El código ${codigoV} ya lo usa «${enOtra.producto} · ${enOtra.color}». Elige otro.`);
       }
-      exigir(v.color.trim() && v.color.trim().length <= LIM.color, `ed-v-${v.id}-color`, `Escribe el nombre del color ${i + 1} (hasta 60 caracteres).`);
+      exigir(v.color.trim().length <= LIM.color, `ed-v-${v.id}-color`, `El nombre de la variante ${i + 1} admite hasta 60 caracteres.`);
       const precio = entero(v.precio);
       const anterior = entero(v.precioAnterior);
       exigir(Number.isFinite(precio) && precio >= 0 && precio <= LIM.precioMax, `ed-v-${v.id}-precio`, `El precio de ${nombre} debe ser un número entero de pesos (0 = precio por confirmar).`);
@@ -613,7 +613,7 @@
     const precio = Number(String(v.precio).replace(/\D/g, ""));
     const tallas = v.tallas.filter((t) => t.activa).map((t) => t.talla);
     const datos = nodo("div", "importador-color-resumen-datos");
-    datos.append(nodo("p", `importador-color-resumen-nombre${nombre ? "" : " es-vacio"}`, nombre || "Color sin nombre"),
+    datos.append(nodo("p", `importador-color-resumen-nombre${nombre ? "" : " es-vacio"}`, nombre || `Variante ${ed.variantes.indexOf(v) + 1}`),
       nodo("p", "importador-color-resumen-precio", precio > 0 ? `$${precio.toLocaleString("es-CO")}` : "Sin precio"),
       nodo("p", "importador-color-resumen-tallas", `${tallas.length ? `Tallas ${tallas.join(" · ")}` : "Sin tallas activas"} · ${v.fotos.filter((f) => !f.quitada).length === 1 ? "1 foto" : `${v.fotos.filter((f) => !f.quitada).length} fotos`}${v.activa ? "" : " · oculto en la tienda"}`));
     caja.append(mini, datos);
@@ -646,7 +646,7 @@
 
     const filaA = nodo("div", "campos-fila");
     filaA.append(
-      campo({ id: `ed-v-${v.id}-color`, etiqueta: "Color", valor: v.color, max: LIM.color, obligatorio: true, mayusculas: true, datos: { variante: v.id, vcampo: "color" } }),
+      campo({ id: `ed-v-${v.id}-color`, etiqueta: "Color", valor: v.color, ayuda: "Opcional. Puedes repetir el nombre.", max: LIM.color, mayusculas: true, datos: { variante: v.id, vcampo: "color" } }),
       campoCodigoColor(v));
     const filaR = nodo("div", "campos-fila");
     filaR.append(campo({ id: `ed-v-${v.id}-referencia`, etiqueta: "Referencia del proveedor para este color (opcional)", valor: v.referencia, max: LIM.referencia,

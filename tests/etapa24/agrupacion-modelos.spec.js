@@ -37,7 +37,7 @@ test.describe('lector y comparación (sin sesión)', () => {
     expect(c).toMatchObject({ marca: 'Nike', modelo: 'JORDAN RETRO 1', publico: 'unisex', precio: 95000, tallas: TALLAS });
     for (const r of [a, b, c]) {
       expect(r.omitido.direccion).toBe(1);
-      expect(r.revisar).toEqual(['color']); // el color no lo dice: queda vacío y por revisar (nada se inventa)
+      expect(r.revisar).toEqual([]); // el nombre de color es opcional
       expect(`${r.modelo}`).not.toMatch(/\b(AL|EUR|TALLA|DAMA|CABALLERO|MIAMI|LOCAL|48)\b/i);
     }
     // El importe se lee, pero «al por mayor» es su condición: el lector de importes la conserva (no es el precio ordinario).
@@ -179,7 +179,7 @@ test.describe('revisión del chat', () => {
     await ficha(page, 0).getByRole('button', { name: 'Usar el precio «precio al por mayor» de cada color (3)' }).click();
     for (const [i, v] of [[0, '95000'], [1, '98000'], [2, '100000']]) await expect(color(ficha(page, 0), i).getByLabel('Precio del proveedor (COP)')).toHaveValue(v);
     // Una corrección a mano se conserva al añadir el resto del modelo.
-    await color(ficha(page, 0), 0).getByLabel(/^Color \(obligatorio\)/).fill('AZUL P24');
+    await color(ficha(page, 0), 0).getByLabel(/^Color$/).fill('AZUL P24');
     await page.waitForTimeout(400);
 
     /* El resto: «Seleccionar todo» → se suman como colores a la MISMA ficha (la 2 ya abre la del modelo, está en el lote).
@@ -191,12 +191,12 @@ test.describe('revisión del chat', () => {
     // Retro 1 Unisex (3 + 5 = 8 colores), Jordan Retro 1 (3), Retro 4 (2) y Retro 1 Hombre (1): 4 fichas.
     await expect.poll(() => totalFichas(page)).toBe(4);
     await expect(ficha(page, 0).locator('.importador-color')).toHaveCount(8);
-    await expect(color(ficha(page, 0), 0).getByLabel(/^Color \(obligatorio\)/)).toHaveValue('AZUL P24');
+    await expect(color(ficha(page, 0), 0).getByLabel(/^Color$/)).toHaveValue('AZUL P24');
     await expect(color(ficha(page, 0), 0).getByLabel('Precio del proveedor (COP)')).toHaveValue('95000');
     // El nuevo color de la publicación 1 lleva SU texto y su importe (100.000), sin copiar el de otra.
     // Etapa 24: todos los colores a la vista (no hay que abrir ninguno).
     await expect(color(ficha(page, 0), 3)).toContainText('Negro con blanco');
-    await expect(color(ficha(page, 0), 3).getByLabel(/^Color \(obligatorio\)/)).toHaveValue('NEGRO CON BLANCO');
+    await expect(color(ficha(page, 0), 3).getByLabel(/^Color$/)).toHaveValue('NEGRO CON BLANCO');
     await expect(color(ficha(page, 0), 3)).toContainText('100.000, es condicionado (precio al por mayor)');
     // Pendientes: siguen seleccionadas con su motivo.
     await expect(barra(page)).toContainText('2 siguen pendientes y seleccionadas');

@@ -41,8 +41,8 @@ test.beforeEach(async ({ page }) => {
 test('mensaje Reebok de la captura: PRINCENSA, Unisex, 105000, tallas 36–44; teléfono y contacto omitidos', async ({ page }) => {
   const [r] = await analizar(page, [CAPTURA]);
   expect(r).toMatchObject({ marca: 'Reebok', modelo: 'PRINCENSA', publico: 'unisex', precio: 105000, tallas: T36_44, color: '', tallasPorRegla: true });
-  // Solo el color queda por revisar: el mensaje no lo dice.
-  expect(r.revisar).toEqual(['color']);
+  // El nombre del color es opcional.
+  expect(r.revisar).toEqual([]);
   expect(r.omitido).toMatchObject({ telefonos: 1, contacto: 1 });
   expect(r.notas.join(' ')).toContain('Tallas propuestas por «todas las tallas» (Unisex: 36 a 44).');
   // Nada del teléfono, de la frase de contacto ni de los conectores llega al modelo.
@@ -59,7 +59,7 @@ test('variantes de la captura repartidas en líneas y con otros separadores', as
   ];
   for (const [i, r] of (await analizar(page, variantes)).entries()) {
     expect(r, variantes[i]).toMatchObject({ marca: 'Reebok', modelo: 'PRINCENSA', publico: 'unisex', precio: 105000, tallas: T36_44 });
-    expect(r.revisar, variantes[i]).toEqual(['color']);
+    expect(r.revisar, variantes[i]).toEqual([]);
   }
 });
 
@@ -99,7 +99,7 @@ test('«todas las tallas» con la regla del proveedor: Dama, Caballero/Hombre y 
     expect(r.notas).toContain('Tallas propuestas por «todas las tallas» (Hombre: 36 a 44).');
   }
   for (const r of [unisex, ambos]) expect(r).toMatchObject({ publico: 'unisex', tallas: T36_44, tallasPorRegla: true, modelo: 'Princensa' });
-  for (const r of [dama, caballero, hombre, unisex, ambos]) expect(r.revisar).toEqual(['color']);
+  for (const r of [dama, caballero, hombre, unisex, ambos]) expect(r.revisar).toEqual([]);
 
   // Las reglas están centralizadas y se pueden consultar.
   const reglas = await page.evaluate(() => {
@@ -112,7 +112,7 @@ test('«todas las tallas» con la regla del proveedor: Dama, Caballero/Hombre y 
 test('«todas las tallas» sin público: pide elegirlo y no propone tallas', async ({ page }) => {
   const [r] = await analizar(page, ['Reebok Princensa todas las tallas $105.000\n👉 +57 3000000000']);
   expect(r).toMatchObject({ marca: 'Reebok', modelo: 'Princensa', publico: '', precio: 105000, tallas: [], todasLasTallas: true, tallasPorRegla: false });
-  expect([...r.revisar].sort()).toEqual(['color', 'publico', 'tallas']);
+  expect([...r.revisar].sort()).toEqual(['publico', 'tallas']);
   expect(r.notas).toContain('Dice «todas las tallas»: elige el público para proponer las tallas.');
 });
 
@@ -163,11 +163,11 @@ test('ejemplos anteriores del lector: mismos resultados', async ({ page }) => {
     'Reebok   Club C Bulc 🔥\n\ntallas 40-41-42-43-44 euro\r\n$80.000\n\nEstamos atentos de una 👉\n+57 3000000000',
     'Reebok Club C Bulc tallas 40-42-44 $80.000 Escríbeme al +57 300 000 0000'
   ]);
-  expect(n603).toMatchObject({ marca: 'New Balance', modelo: '603', publico: 'hombre', precio: 115000, tallas: ['40', '41', '42', '43', '44'], revisar: ['color'] });
-  expect(n1080).toMatchObject({ marca: 'New Balance', modelo: '1080', publico: 'dama', precio: 125000, tallas: T36_39, revisar: ['color'] });
+  expect(n603).toMatchObject({ marca: 'New Balance', modelo: '603', publico: 'hombre', precio: 115000, tallas: ['40', '41', '42', '43', '44'], revisar: [] });
+  expect(n1080).toMatchObject({ marca: 'New Balance', modelo: '1080', publico: 'dama', precio: 125000, tallas: T36_39, revisar: [] });
   for (const r of [reebok, repartido]) {
     expect(r).toMatchObject({ marca: 'Reebok', modelo: 'Club C Bulc', precio: 80000, tallas: ['40', '41', '42', '43', '44'], publico: '' });
-    expect([...r.revisar].sort()).toEqual(['color', 'publico']);
+    expect([...r.revisar].sort()).toEqual(['publico']);
   }
   // «Estamos atentos de una» en su propia línea es una frase de contacto: se omite.
   expect(repartido.omitido).toMatchObject({ telefonos: 1, contacto: 1 });
@@ -184,7 +184,7 @@ test('mensajes Nike 7 CAMARAS: numeración dama y hombre, dos precios, teléfono
   expect(hombre).toMatchObject({ marca: 'Nike', modelo: '7 CAMARAS', publico: 'hombre', precio: null, tallas: T36_44, tallasPorRegla: true });
   for (const r of [dama, hombre]) {
     // El precio queda por revisar; lo demás se reconoce igual.
-    expect([...r.revisar].sort()).toEqual(['color', 'precio']);
+    expect([...r.revisar].sort()).toEqual(['precio']);
     expect(r.notas).toContain('El mensaje trae varios precios ($125.000 y $115.000): elige el precio del proveedor.');
     expect(r.omitido.telefonos).toBe(1);
     expect(r.modelo).not.toMatch(/NUMERACI|DAMA|HOMBRE|DISPONIBLE|APARTA|APROVECHA|P[IÍ]DELA/i);
@@ -268,10 +268,10 @@ async function analizarCon(page, textos, marcas) {
   }), [textos, marcas]);
 }
 
-test('mensaje ON completo: marca On, modelo CLOUD REMIX, 115000, tallas 36–44; público y color por revisar', async ({ page }) => {
+test('mensaje ON completo: marca On, modelo CLOUD REMIX, 115000, tallas 36–44; público por revisar', async ({ page }) => {
   const [r] = await analizar(page, [ON]);
   expect(r).toMatchObject({ marca: 'On', modelo: 'CLOUD REMIX', publico: '', precio: 115000, tallas: T36_44 });
-  expect([...r.revisar].sort()).toEqual(['color', 'publico']);
+  expect([...r.revisar].sort()).toEqual(['publico']);
   expect(r.omitido.telefonos).toBe(1);
   expect(r.modelo).not.toMatch(/EUR|M[AÁ]NDANOS|PEDIDO|3000/i);
   // Variantes: minúsculas, emojis pegados, saltos de línea y «EUR» delante o detrás.
@@ -293,10 +293,10 @@ test('mensaje ON completo: marca On, modelo CLOUD REMIX, 115000, tallas 36–44;
 test('ON solo como palabra completa al principio; marcas compuestas y números de modelo', async ({ page }) => {
   const casos = [
     ['Vans Slip On $90.000 40 al 42', 'Vans', 'Slip On'],
-    ['Slip On Classic $90.000 40 al 42', '', 'Slip On Classic'],
+    ['Slip On Classic $90.000 40 al 42', 'Slip On Classic', 'Slip On Classic'],
     ['Onitsuka Tiger Mexico 66 $200.000 40 al 42', 'Onitsuka Tiger', 'Mexico 66'],
     ['Reebok Club C On Court $90.000 40 al 42', 'Reebok', 'Club C On Court'],
-    ['Ontario Runner $90.000 40 al 42', '', 'Ontario Runner'],
+    ['Ontario Runner $90.000 40 al 42', 'Ontario Runner', 'Ontario Runner'],
     ['New Balance 9060 $300.000 40 al 42', 'New Balance', '9060'],
     ['Nike Air Max 90 $300.000 40 al 42', 'Nike', 'Air Max 90'],
     ['Under Armour Charged 7 $200.000 40 al 42', 'Under Armour', 'Charged 7']
@@ -319,6 +319,6 @@ test('marcas del catálogo (ficticias): se reconocen y la compuesta gana a la si
   expect(simple[0]).toMatchObject({ marca: 'KORVOLAB', modelo: 'Trail 7', publico: 'dama', tallas: T36_39 });
   expect(simple[0].revisar).not.toContain('marca');
   expect(compuesta[0]).toMatchObject({ marca: 'KORVOLAB RUN', modelo: 'Trail 7' });
-  expect(sinCatalogo[0].marca).toBe('');
-  expect(sinCatalogo[0].revisar).toContain('marca');
+  expect(sinCatalogo[0]).toMatchObject({ marca: 'KORVOLAB Trail 7', modelo: 'KORVOLAB Trail 7' });
+  expect(sinCatalogo[0].revisar).not.toContain('marca');
 });

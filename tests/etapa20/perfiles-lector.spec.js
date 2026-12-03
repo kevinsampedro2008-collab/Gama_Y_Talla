@@ -104,19 +104,19 @@ test('prioridad: tallas explícitas del mensaje sobre el rango del perfil; sin i
   expect(explicitas).toMatchObject({ publico: 'dama', tallas: ['37', '38'] });
   expect(rango).toMatchObject({ publico: 'dama', tallas: ['36', '37', '38'] });
   expect(nada).toMatchObject({ publico: '', tallas: [] });
-  expect(nada.revisar).toEqual(expect.arrayContaining(['publico', 'tallas', 'color']));
+  expect(nada.revisar).toEqual(expect.arrayContaining(['publico', 'tallas']));
 });
 
 test('alias por palabras completas y la coincidencia más específica; protecciones de ON, Slip On, Air Max 90 y Club C 85', async ({ page }) => {
   const perfil = { ...PERFIL_A, marcas: [{ alias: 'NB', marca: 'New Balance' }, { alias: 'Air', marca: 'Nike' }, { alias: 'ON', marca: 'ON RUNNING' }, { alias: 'Club', marca: 'Reebok' }] };
   const r = await leer(page, ['NBA Jam $90.000 40 al 42', 'Vans Slip On $90.000 40 al 42', 'Nike Air Max 90 $300.000 40 al 42', 'Reebok Club C 85 40-42-44 $80.000',
     'On Cloud 5 $300.000 40 al 42', 'Airwalk Classic $90.000 40 al 42', 'Onitsuka Tiger Mexico 66 $200.000 40 al 42', 'New Balance 9060 $300.000 40 al 42'], perfil);
-  expect(r[0].marca).toBe('');                 // «NB» no está dentro de «NBA»
+  expect(r[0]).toMatchObject({ marca: 'NBA Jam', modelo: 'NBA Jam' }); // «NB» no está dentro de «NBA»
   expect(r[1]).toMatchObject({ marca: 'Vans', modelo: 'Slip On' });          // «On» corta: solo al principio
   expect(r[2]).toMatchObject({ marca: 'Nike', modelo: 'Air Max 90', tallas: ['40', '41', '42'] }); // la marca completa gana al alias
   expect(r[3]).toMatchObject({ marca: 'Reebok', modelo: 'Club C 85', tallas: ['40', '42', '44'] });
   expect(r[4]).toMatchObject({ marca: 'ON RUNNING', modelo: 'Cloud 5' });     // el alias del perfil, delante de la marca base
-  expect(r[5].marca).toBe('');                 // «Air» no está dentro de «Airwalk»
+  expect(r[5]).toMatchObject({ marca: 'Airwalk Classic', modelo: 'Airwalk Classic' }); // «Air» no está dentro de «Airwalk»
   expect(r[6]).toMatchObject({ marca: 'Onitsuka Tiger', modelo: 'Mexico 66' });
   expect(r[7]).toMatchObject({ marca: 'New Balance', modelo: '9060' });
 });

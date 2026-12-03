@@ -317,6 +317,7 @@ function crearMensajePedido(lineas, envio) {
     const campos = [
       ["Marca", producto.marca],
       ["Color", variante.color],
+      ["Variante", variante.distinguir ? `Variante ${variante.numero}` : ""],
       ["Referencia", variante.referencia],
       ["Talla EU", talla],
       ["Cantidad", cantidad],
@@ -543,6 +544,7 @@ function crearMensajeConsulta(lineas) {
     const campos = [
       ["Marca", producto.marca],
       ["Color", variante.color],
+      ["Variante", variante.distinguir ? `Variante ${variante.numero}` : ""],
       ["Referencia", variante.referencia],
       ["Talla EU", talla],
       ["Cantidad", cantidad],
@@ -700,7 +702,7 @@ function normalizarVariante(bruto, base, idsUsados) {
   const agotadas = porEstado(AGOTADO);
   const disponibles = porEstado(DISPONIBLE);
   const porRevisar = porEstado(POR_REVISAR);
-  const color = limpiarTexto(bruto.color, "Color por confirmar");
+  const color = limpiarTexto(bruto.color);
   // Con precio propio, el precio anterior solo viene de la variante: no se hereda un descuento.
   const precioPropio = !base.heredada && definido(bruto.precio);
   const precio = precioPropio ? enteroPositivo(bruto.precio) : base.precio;
@@ -766,6 +768,18 @@ function normalizarProducto(bruto, indice) {
     ? explicitas.map((variante) => normalizarVariante(variante, { ...base, heredada: false, imagenes: bruto.imagenes ?? bruto.imagen }, idsVariantes))
     : [normalizarVariante(bruto, { ...base, heredada: true }, idsVariantes)];
 
+  const usos = new Map();
+  for (const { color } of variantes) {
+    const claveColor = normalizarTexto(color);
+    usos.set(claveColor, (usos.get(claveColor) || 0) + 1);
+  }
+  variantes.forEach((variante, indice) => {
+    variante.numero = indice + 1;
+    variante.distinguir = !variante.color || usos.get(normalizarTexto(variante.color)) > 1;
+    variante.etiqueta = variante.color || (variante.heredada ? "Color por confirmar" : `Variante ${variante.numero}`);
+    if (variante.color && variante.distinguir) variante.etiqueta += ` · Variante ${variante.numero}`;
+  });
+
   const aLaVenta = variantes.filter((variante) => variante.disponible);
   const ofrecidas = variantes.filter((variante) => variante.ofrecida);
   const principal = aLaVenta[0] || ofrecidas[0] || variantes[0];
@@ -793,7 +807,7 @@ function normalizarProducto(bruto, indice) {
     descripcion: limpiarTexto(bruto.descripcion),
     variantes,
     principal: principal.id,
-    color: principal.color,
+    color: principal.etiqueta,
     imagen: principal.imagenes[0],
     precio: preciosDistintos ? (conPrecio.length ? Math.min(...conPrecio) : 0) : principal.precio,
     precioAnterior: preciosDistintos ? 0 : principal.precioAnterior,
@@ -1751,7 +1765,7 @@ function crearTarjeta(producto, indiceVisible = 12) {
   // Añadido rápido con el color y la talla que se eligieron en el detalle.
   const elegida = seleccionRecordada(producto);
   if (elegida) {
-    const color = producto.variantes.length > 1 ? `, color ${elegida.variante.color}` : "";
+    const color = producto.variantes.length > 1 ? ` · ${elegida.variante.etiqueta}` : "";
     const rapido = crearBoton("tarjeta-rapido", [crearIcono("icono-mas"), `EU ${elegida.talla}`], { accion: "rapido" });
     rapido.setAttribute("aria-label", `Añadir ${nombreCompleto(producto)}${color}, talla EU ${elegida.talla}, al carrito`);
     rapido.title = "Añadir al carrito con el color y la talla elegidos";
@@ -2138,11 +2152,16 @@ function construirDetalle(producto) {
   if (producto.variantes.length > 1) {
     variantes.classList.add("variantes-muestras");
     producto.variantes.forEach((variante) => {
-      const nombreColor = `${variante.color}${variante.ofrecida ? "" : ", agotado"}`;
+      const nombreColor = `${variante.etiqueta}${variante.ofrecida ? "" : ", agotado"}`;
       const clase = `variante variante-muestra${variante.miniatura ? " variante-miniatura" : ""}`;
       const pieza = crearBoton(clase, muestraOMiniatura(variante), { variante: variante.id });
       pieza.setAttribute("aria-label", nombreColor);
       pieza.title = nombreColor;
+      if (variante.distinguir) {
+        const numero = crearElemento("span", "variante-numero", String(variante.numero));
+        numero.setAttribute("aria-hidden", "true");
+        pieza.append(numero);
+      }
       pieza.classList.toggle("variante-agotada", !variante.ofrecida);
       variantes.append(pieza);
     });
@@ -2150,7 +2169,7 @@ function construirDetalle(producto) {
   } else {
     colores.classList.add("detalle-colores-unico");
     tituloColor.prepend(muestraOMiniatura(producto.variantes[0], "muestra-unica"));
-    tituloColor.append(crearElemento("span", "variante-unica", "Único color"));
+    tituloColor.append(crearElemento("span", "variante-unica", producto.variantes[0].color ? "Único color" : "Única variante"));
     colores.append(tituloColor);
   }
 
@@ -2244,7 +2263,7 @@ function construirDetalle(producto) {
 function pintarVariante(producto, variante) {
   pintarGaleria(producto, variante);
   $$(".variante[data-variante]", modalProducto()).forEach((boton) => boton.setAttribute("aria-pressed", String(boton.dataset.variante === variante.id)));
-  $("#detalle-color").textContent = variante.color;
+  $("#detalle-color").textContent = variante.etiqueta;
   pintarPrecio($("#detalle-precio"), variante);
   const barraPrecio = enDetalle(".detalle-barra-precio");
   barraPrecio.replaceChildren(crearElemento("span", "", formatearPrecio(variante.precio)), crearElemento("span", "detalle-barra-talla"));
@@ -2566,13 +2585,13 @@ function pintarGaleria(producto, variante) {
   const pista = $(".galeria-pista", galeria);
   const fotos = variante.imagenes;
   const varias = fotos.length > 1;
-  pista.setAttribute("aria-label", `Fotos de ${producto.nombre}, color ${variante.color}`);
+  pista.setAttribute("aria-label", `Fotos de ${producto.nombre} · ${variante.etiqueta}`);
   pista.replaceChildren(...fotos.map((ruta, indice) => {
     const diapositiva = crearElemento("li", "galeria-foto");
     diapositiva.setAttribute("role", "group");
     diapositiva.setAttribute("aria-roledescription", "foto");
     diapositiva.setAttribute("aria-label", `${indice + 1} de ${fotos.length}`);
-    diapositiva.append(crearImagenRuta(ruta, `${nombreCompleto(producto)}, color ${variante.color}${varias ? `, foto ${indice + 1} de ${fotos.length}` : ""}`, { perezosa: false, prioridad: indice === 0 }));
+    diapositiva.append(crearImagenRuta(ruta, `${nombreCompleto(producto)}, ${variante.etiqueta}${varias ? `, foto ${indice + 1} de ${fotos.length}` : ""}`, { perezosa: false, prioridad: indice === 0 }));
     return diapositiva;
   }));
   // Un color nuevo siempre empieza en su primera foto.
@@ -3373,7 +3392,7 @@ function validarCarrito(notificar = true, { guardar = true } = {}) {
   const validas = estado.carrito.filter((linea) => {
     const { producto, variante } = resolverLinea(linea);
     const clave = `${linea.producto}|${linea.variante}`;
-    if (producto) nombresDeLineas.set(clave, `${nombreCompleto(producto)}${variante ? ` · ${variante.color}` : ""}`);
+    if (producto) nombresDeLineas.set(clave, `${nombreCompleto(producto)}${variante ? ` · ${variante.etiqueta}` : ""}`);
     const motivo = motivoRetiro(linea);
     if (!motivo) return true;
     const texto = `${producto ? nombresDeLineas.get(clave) : nombresDeLineas.get(clave) || linea.producto} (EU ${linea.talla})`;
@@ -3412,7 +3431,7 @@ function agregarAlCarrito(claveProducto, idVariante, talla, cantidad = 1) {
   const final = Math.min(CONFIG.cantidadMaxima, previa + pedido);
   // La línea ya estaba en el máximo: no se añadió nada, así que no hay nada que confirmar.
   if (final === previa) {
-    mostrarAvisoFlotante(`Máximo ${CONFIG.cantidadMaxima} unidades por color y talla. ${nombreCompleto(producto)} · ${variante.color} · EU ${talla}: ${final} en el carrito.`, true);
+    mostrarAvisoFlotante(`Máximo ${CONFIG.cantidadMaxima} unidades por color y talla. ${nombreCompleto(producto)} · ${variante.etiqueta} · EU ${talla}: ${final} en el carrito.`, true);
     return null;
   }
   if (existente) {
@@ -3420,7 +3439,7 @@ function agregarAlCarrito(claveProducto, idVariante, talla, cantidad = 1) {
     existente.precio = variante.precio;
   } else {
     estado.carrito.push({ producto: producto.clave, variante: variante.id, talla: String(talla), cantidad: final, precio: variante.precio });
-    nombresDeLineas.set(`${producto.clave}|${variante.id}`, `${nombreCompleto(producto)} · ${variante.color}`);
+    nombresDeLineas.set(`${producto.clave}|${variante.id}`, `${nombreCompleto(producto)} · ${variante.etiqueta}`);
   }
   guardarCarrito();
   actualizarInsignia();
@@ -3433,9 +3452,9 @@ function agregarAlCarrito(claveProducto, idVariante, talla, cantidad = 1) {
     marca: producto.marca,
     categoria: producto.categoria,
     nombre: producto.nombre,
-    descripcionFoto: `${nombreCompleto(producto)}, color ${variante.color}`,
+    descripcionFoto: `${nombreCompleto(producto)}, ${variante.etiqueta}`,
     foto: variante.imagenes[0],
-    color: variante.color,
+    color: variante.etiqueta,
     referencia: variante.referencia,
     talla: String(talla),
     precio: variante.precio,
@@ -3574,11 +3593,11 @@ function crearLineaCarrito(linea) {
   item.dataset.clave = clave;
   if (porRevisar) item.dataset.estado = POR_REVISAR;
   const media = crearElemento("div", "linea-media");
-  media.append(crearImagenRuta(variante.imagenes[0], `${nombreCompleto(producto)}, color ${variante.color}`));
+  media.append(crearImagenRuta(variante.imagenes[0], `${nombreCompleto(producto)}, ${variante.etiqueta}`));
   const info = crearElemento("div", "linea-info");
   info.append(
     crearElemento("p", "linea-nombre", nombreCompleto(producto)),
-    crearElemento("p", "linea-meta", `EU ${talla} · ${variante.color}`),
+    crearElemento("p", "linea-meta", `EU ${talla} · ${variante.etiqueta}`),
     crearElemento("p", "linea-unitario", `${formatearPrecio(variante.precio)}${variante.precio > 0 ? " c/u" : ""} · Ref. ${variante.referencia}`)
   );
   // Se conserva en el carrito, pero no se envía como compra confirmada.
@@ -3591,8 +3610,8 @@ function crearLineaCarrito(linea) {
   const controles = crearElemento("div", "linea-controles");
   const subtotal = crearElemento("p", "linea-subtotal", variante.precio > 0 ? pesos(variante.precio * cantidad) : "Por confirmar");
   const eliminar = crearBoton("boton-icono", crearIcono("icono-papelera"), { eliminar: clave });
-  eliminar.setAttribute("aria-label", `Eliminar ${nombreCompleto(producto)}, ${variante.color}, EU ${talla} del carrito`);
-  controles.append(crearSelectorCantidad(cantidad, `Cantidad de ${nombreCompleto(producto)}, ${variante.color}, talla EU ${talla}`, { linea: clave }), subtotal, eliminar);
+  eliminar.setAttribute("aria-label", `Eliminar ${nombreCompleto(producto)}, ${variante.etiqueta}, EU ${talla} del carrito`);
+  controles.append(crearSelectorCantidad(cantidad, `Cantidad de ${nombreCompleto(producto)}, ${variante.etiqueta}, talla EU ${talla}`, { linea: clave }), subtotal, eliminar);
   item.append(media, info, controles);
   return item;
 }
@@ -4268,7 +4287,7 @@ function actualizarRevisionEnvio() {
   const par = $("#envio-revision-par");
   if (linea) {
     const { producto, variante, talla, cantidad } = linea;
-    const filas = [["Modelo", producto.nombre], ["Marca", textoMarca(producto.marca)], ["Color", variante.color], ["Referencia", variante.referencia],
+    const filas = [["Modelo", producto.nombre], ["Marca", textoMarca(producto.marca)], ["Color", variante.etiqueta], ["Referencia", variante.referencia],
       ["Talla EU", talla], ["Cantidad", String(cantidad)],
       ["Precio unit.", formatearPrecio(variante.precio)], ["Subtotal", variante.precio > 0 ? pesos(variante.precio * cantidad) : "Precio por confirmar"]];
     par.replaceChildren(...filas.map(([rotulo, valor]) => { const fila = crearElemento("div"); fila.append(crearElemento("dt", "", rotulo), crearElemento("dd", "", valor)); return fila; }));

@@ -2217,6 +2217,21 @@
     border-radius: 50%;
     background: transparent;
   }
+  .variante-numero {
+    position: absolute;
+    right: 0.125rem;
+    bottom: 0.125rem;
+    z-index: 1;
+    min-width: 1.1rem;
+    padding-inline: 0.125rem;
+    border: 1px solid var(--linea-fuerte);
+    border-radius: 0.25rem;
+    background: #fff;
+    color: var(--tinta);
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    text-align: center;
+  }
   .variante.variante-muestra[aria-pressed="true"]::before { content: none; }
   .variante.variante-muestra:focus-visible { outline: 2px solid var(--foco); outline-offset: 0; }
   .muestra-circulo {

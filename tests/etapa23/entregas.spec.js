@@ -50,7 +50,7 @@ async function primeraEntrega(page) {
   await expect(importador(page).getByText('Optimizando…')).toHaveCount(0, { timeout: 60000 });
   // Correcciones: nombre del modelo y de los colores (se conservan después).
   await ficha(page, 0).getByRole('textbox', { name: /^Modelo/ }).fill('WINFLO 10 P23');
-  await color(ficha(page, 0), 0).getByRole('textbox', { name: /^Color \(obligatorio\)/ }).fill('NEGRO MATE');
+  await color(ficha(page, 0), 0).getByRole('textbox', { name: /^Color$/ }).fill('NEGRO MATE');
   await elegirCategoria(ficha(page, 0), 'RUNNING');
   await elegirCategoria(ficha(page, 1), 'URBANAS');
   await ver(page, 'Todas');
@@ -319,7 +319,7 @@ test('WhatsApp: la foto adjunta se reconoce por su archivo (antes de optimizarla
   await novedad(page, 2, 'Ficha').getByRole('searchbox').fill('WINFLO P23');
   await novedad(page, 2, 'Ficha').getByRole('button', { name: /^Elegir NIKE WINFLO P23/ }).click();
   await novedad(page, 2, 'Ficha').getByRole('button', { name: 'Confirmar y recordar esta relación' }).click();
-  await color(ficha(page, 1), 0).getByRole('textbox', { name: /^Color \(obligatorio\)/ }).fill('VERDE');
+  await color(ficha(page, 1), 0).getByRole('textbox', { name: /^Color$/ }).fill('VERDE');
   await color(ficha(page, 1), 0).getByLabel(/^Precio de venta/).fill('149000');
   await expect(novedades(page).locator('.importador-nov-fecha')).toHaveCount(0); // 25 de noviembre: conocida y posterior
   await novedad(page, 1, 'Ficha').getByRole('checkbox', { name: 'Añadir 44' }).click();

@@ -34,8 +34,8 @@ test.beforeEach(async ({ page }) => {
 
 test('los dos mensajes del proveedor se leen igual que antes', async ({ page }) => {
   const [a, b] = await analizar(page, [MENSAJE_603, MENSAJE_1080]);
-  expect(a).toMatchObject({ marca: 'New Balance', modelo: '603', publico: 'hombre', precio: 115000, tallas: ['40', '41', '42', '43', '44'], revisar: ['color'], omitido: { telefonos: 1 } });
-  expect(b).toMatchObject({ marca: 'New Balance', modelo: '1080', publico: 'dama', precio: 125000, tallas: ['36', '37', '38', '39'], revisar: ['color'] });
+  expect(a).toMatchObject({ marca: 'New Balance', modelo: '603', publico: 'hombre', precio: 115000, tallas: ['40', '41', '42', '43', '44'], revisar: [], omitido: { telefonos: 1 } });
+  expect(b).toMatchObject({ marca: 'New Balance', modelo: '1080', publico: 'dama', precio: 125000, tallas: ['36', '37', '38', '39'], revisar: [] });
   expect(a.omitido.promocional).toBeGreaterThan(0);
 });
 
@@ -111,7 +111,7 @@ test('una sola línea con marca, modelo, tallas y precio; emojis pegados; el tel
   for (const r of [original, repartido, espacios]) {
     expect(r).toMatchObject(ESPERADO_REEBOK);
     // Público y color no están en el texto: quedan por revisar. Lo demás no.
-    expect([...r.revisar].sort()).toEqual(['color', 'publico']);
+    expect([...r.revisar].sort()).toEqual(['publico']);
   }
   expect(original.omitido.telefonos).toBe(1);
   expect(repartido.omitido.telefonos).toBe(1);

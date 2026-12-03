@@ -118,7 +118,7 @@ test('ON y una marca ficticia del catálogo se reconocen en el importador', asyn
   await expect(proveedor(f1)).toHaveValue('115000');
   await expect(color(f1, 0).getByLabel(/^Tallas EU/)).toHaveValue('36; 37; 38; 39; 40; 41; 42; 43; 44');
   await expect(color(f1, 0).locator('.importador-lectura')).toContainText('Se omitió un teléfono');
-  await expect(color(f1, 0).locator('.importador-lectura')).toContainText('Revisa: color, público.');
+  await expect(color(f1, 0).locator('.importador-lectura')).toContainText('Revisa: público.');
   expect(await f1.getByRole('combobox', { name: /^Marca/ }).evaluate((n) => Boolean(n.closest('.es-revisar')))).toBe(false);
   const valores = await f1.locator('input:not([type=radio]):not([type=checkbox]):not([type=file]):not([type=color])').evaluateAll((ns) => ns.map((n) => n.value).join(' | '));
   expect(valores).not.toMatch(/3000000000|m[aá]ndanos|pedido|EUR/i);

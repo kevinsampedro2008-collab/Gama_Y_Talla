@@ -75,7 +75,7 @@ async function rellenarNueva(page, nombre) {
   await editor(page).getByRole('combobox', { name: 'Marca (obligatorio)', exact: true }).fill(MARCA);
   await elegirCategoria(editor(page), 'Urbanas');
   const c = editor(page).locator('.editor-variante').first();
-  await c.getByRole('textbox', { name: 'Color (obligatorio)', exact: true }).fill('Negro');
+  await c.getByRole('textbox', { name: 'Color', exact: true }).fill('Negro');
   await c.getByLabel('Precio actual (COP)').fill('250000');
   await c.getByLabel('Añadir talla').fill('40');
   await c.getByLabel('Añadir talla').press('Enter');

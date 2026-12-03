@@ -256,12 +256,10 @@
     const precios = new Map();
     const varianteDe = (id) => cuerpo.variantes.find((v) => v.id === id);
     const existe = (v, talla) => v.tallas.some((t) => { const a = racional(t.talla); const b = racional(String(talla)); return a && b && equivalentes(a, b); });
-    const mayus = (t) => String(t ?? "").trim().toLocaleUpperCase("es");
     for (const c of cambios) {
       if (c.tipo === "color") {
         if (varianteDe(c.datos.id)) continue; // ya está (reintento)
         if (cuerpo.variantes.length >= limites.colores) { errores.push({ entrada: c.entrada, mensaje: `La zapatilla ya tiene ${limites.colores} colores.` }); continue; }
-        if (cuerpo.variantes.some((v) => mayus(v.color) === mayus(c.datos.color))) { errores.push({ entrada: c.entrada, mensaje: `Esa zapatilla ya tiene un color ${mayus(c.datos.color)}: elige «Actualizar un color existente» o cambia el nombre.` }); continue; }
         const orden = Math.max(-1, ...cuerpo.variantes.map((v) => Number(v.orden) || 0)) + 1;
         cuerpo.variantes.push({ ...clonar(c.datos), orden });
         aplicados.push(c);

@@ -161,7 +161,7 @@ test('importador: el mensaje primero, luego fotos, datos y ajustes; añadir enfo
   await expect(color(f2, 0).getByLabel(/^Tallas EU/)).toHaveValue('41; 42; 43');
   await color(f2, 0).locator('input[type=file]').setInputFiles([archivos.png]);
   await listas(color(f2, 0), 1);
-  await color(f2, 0).getByRole('textbox', { name: /^Color \(obligatorio\)/ }).fill('NEGRO MATE');
+  await color(f2, 0).getByRole('textbox', { name: /^Color$/ }).fill('NEGRO MATE');
   await f2.getByRole('button', { name: 'Agrupar como color de la ficha 1' }).click();
 
   // Agrupadas: cada color conserva su mensaje, sus fotos y sus datos (también lo editado a mano).
@@ -172,13 +172,13 @@ test('importador: el mensaje primero, luego fotos, datos y ajustes; añadir enfo
   await expect(c2.getByLabel(MENSAJE)).toHaveValue(/41 al 43/);
   await expect(c1.locator('.editor-foto')).toHaveCount(2);
   await expect(c2.locator('.editor-foto')).toHaveCount(1);
-  await expect(c2.getByRole('textbox', { name: /^Color \(obligatorio\)/ })).toHaveValue('NEGRO MATE');
+  await expect(c2.getByRole('textbox', { name: /^Color$/ })).toHaveValue('NEGRO MATE');
   await expect(c2.getByLabel(/^Tallas EU/)).toHaveValue('41; 42; 43');
   await expect(c1.getByLabel(/^Tallas EU/)).toHaveValue('37');
   // Volver a leer el mensaje no pisa lo corregido a mano.
   await c2.getByLabel(MENSAJE).fill('New Balance REV IMP P18\nNegro\nUnisex $210.000\n41 al 44 Euro');
   await expect(c2.getByLabel(/^Tallas EU/)).toHaveValue('41; 42; 43; 44');
-  await expect(c2.getByRole('textbox', { name: /^Color \(obligatorio\)/ })).toHaveValue('NEGRO MATE');
+  await expect(c2.getByRole('textbox', { name: /^Color$/ })).toHaveValue('NEGRO MATE');
 
   // Ajustes por lote: siguen funcionando desde el plegable.
   await ajustes.locator(':scope > summary').click();
@@ -225,26 +225,26 @@ test('importador: un mensaje en una sola línea (Reebok) llega a los campos; lo 
   await expect(campo(c, 'Precio del proveedor')).toHaveValue('80000');
   await expect(campo(c, 'Tallas EU')).toHaveValue('40; 41; 42; 43; 44');
   await expect(c.locator('.importador-tallas-leidas')).toHaveText('5 tallas: 40 · 41 · 42 · 43 · 44');
-  // Solo lo que el texto no trae queda «Revisar»: el público y el color.
+  // Solo lo que el texto no trae queda «Revisar»: el público.
   expect(await f.getByRole('group', { name: /^Público en la tienda/ }).evaluate((n) => n.classList.contains('es-revisar'))).toBe(true);
-  expect(await enRevision(c, 'Color')).toBe(true);
+  expect(await enRevision(c, 'Color')).toBe(false);
   for (const nombre of ['Precio del proveedor', 'Tallas EU']) expect(await enRevision(c, nombre), nombre).toBe(false);
   expect(await f.getByRole('combobox', { name: /^Marca/ }).evaluate((n) => Boolean(n.closest('.es-revisar')))).toBe(false);
   expect(await f.getByRole('textbox', { name: /^Modelo/ }).evaluate((n) => Boolean(n.closest('.es-revisar')))).toBe(false);
   await expect(c.locator('.importador-lectura')).toContainText('Se omitió un teléfono');
-  await expect(c.locator('.importador-lectura')).toContainText('Revisa: color, público');
+  await expect(c.locator('.importador-lectura')).toContainText('Revisa: público');
   // Ni el teléfono ni la frase de contacto pasan a ningún campo.
   const valores = await f.locator('input:not([type=radio]):not([type=checkbox]):not([type=file]):not([type=color])').evaluateAll((ns) => ns.map((n) => n.value).join(' | '));
   expect(valores).not.toMatch(/3000000000|atentos/i);
 
   // Correcciones a mano y nueva lectura del mensaje: lo corregido se conserva; lo demás se actualiza.
   await f.getByRole('textbox', { name: /^Modelo/ }).fill('CLUB C BULC P18');
-  await c.getByRole('textbox', { name: /^Color \(obligatorio\)/ }).fill('BLANCO');
+  await c.getByRole('textbox', { name: /^Color$/ }).fill('BLANCO');
   await f.getByRole('group', { name: /^Público en la tienda/ }).getByRole('radio', { name: 'Unisex', exact: true }).check();
   await c.getByLabel(MENSAJE).fill('Reebok Club C Bulc tallas 40-42-44 $80.000 Escríbeme al +57 300 000 0000');
   await expect(campo(c, 'Tallas EU')).toHaveValue('40; 42; 44');
   await expect(f.getByRole('textbox', { name: /^Modelo/ })).toHaveValue('CLUB C BULC P18');
-  await expect(c.getByRole('textbox', { name: /^Color \(obligatorio\)/ })).toHaveValue('BLANCO');
+  await expect(c.getByRole('textbox', { name: /^Color$/ })).toHaveValue('BLANCO');
   await expect(f.getByRole('group', { name: /^Público en la tienda/ }).getByRole('radio', { name: 'Unisex', exact: true })).toBeChecked();
   await expect(campo(c, 'Precio del proveedor')).toHaveValue('80000');
 

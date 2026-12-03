@@ -77,7 +77,7 @@ async function rellenarModelo(page, { nombre, marca = MARCA, categoria = 'Runnin
 
 async function rellenarColor(page, n, { nombre, precio = '', anterior = '', tallas = [] }) {
   const c = color(page, n);
-  await c.getByRole('textbox', { name: 'Color (obligatorio)', exact: true }).fill(nombre);
+  await c.getByRole('textbox', { name: 'Color', exact: true }).fill(nombre);
   if (precio !== '') await c.getByLabel('Precio actual (COP)').fill(String(precio));
   if (anterior !== '') await c.getByLabel('Precio anterior (opcional)').fill(String(anterior));
   for (const t of tallas) {
@@ -173,7 +173,7 @@ test('crear: varios colores, tallas y fotos; se guarda oculta y sin confirmar na
 
   // Segundo color, con precio por confirmar.
   await editor(page).getByRole('button', { name: 'Agregar color' }).click();
-  await expect(color(page, 1).getByRole('textbox', { name: 'Color (obligatorio)', exact: true })).toBeFocused();
+  await expect(color(page, 1).getByRole('textbox', { name: 'Color', exact: true })).toBeFocused();
   await rellenarColor(page, 1, { nombre: 'Blanco', precio: '0', tallas: ['38; 39'] });
   await expect(color(page, 1).locator('#' + await color(page, 1).getByLabel('Precio actual (COP)').getAttribute('id') + '-ayuda')).toHaveText('0 = «Precio por confirmar» en la tienda.');
   await subirFotos(page, 1, [fotos.otra]);
@@ -807,7 +807,7 @@ test('disposición: el editor en los cinco anchos, foco atrapado en el diálogo 
 // =====================================================================
 const campoCodigo = (page) => editor(page).getByRole('textbox', { name: 'Código de la zapatilla', exact: true });
 const campoCodigoColor = (page, n) => color(page, n).getByRole('textbox', { name: 'Código del color', exact: true });
-const campoColor = (page, n) => color(page, n).getByRole('textbox', { name: 'Color (obligatorio)', exact: true });
+const campoColor = (page, n) => color(page, n).getByRole('textbox', { name: 'Color', exact: true });
 const guardarCambios = (page) => editor(page).getByRole('button', { name: 'Guardar cambios' }).click();
 
 test('códigos editables: zapatilla y color en mayúsculas; tienda, carrito anterior, búsqueda y WhatsApp', async ({ page, browser, browserName }) => {

@@ -90,7 +90,7 @@ const ficha = (page, n) => importador(page).locator(`.importador-ficha[data-nume
 const color = (f, n) => f.locator('.importador-color').nth(n);
 const reparto = (page) => importador(page).locator('#imp-reparto');
 const radioPublico = (f, nombre) => f.getByRole('group', { name: /^Público en la tienda/ }).getByRole('radio', { name: nombre, exact: true });
-const campoColor = (c) => c.getByRole('textbox', { name: /^Color \(obligatorio\)/ });
+const campoColor = (c) => c.getByRole('textbox', { name: /^Color$/ });
 const precios = (c) => c.getByRole('group', { name: /^Precios del mensaje/ });
 
 const AVISO_CAPTURA_WEBKIT = "Refused to apply a stylesheet because its hash, its nonce, or 'unsafe-inline' does not appear in the style-src directive of the Content Security Policy.";

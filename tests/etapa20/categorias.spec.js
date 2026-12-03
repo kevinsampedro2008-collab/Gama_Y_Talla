@@ -82,7 +82,7 @@ test('editor: opciones base y del catálogo sin duplicados; la categoría antigu
   await editor(page).getByRole('combobox', { name: 'Marca (obligatorio)', exact: true }).fill('MARCA VEINTE');
   await editor(page).getByRole('radio', { name: 'Hombre', exact: true }).first().check();
   const c = editor(page).locator('.editor-variante').first();
-  await c.getByRole('textbox', { name: 'Color (obligatorio)', exact: true }).fill('NEGRO');
+  await c.getByRole('textbox', { name: 'Color', exact: true }).fill('NEGRO');
   await c.getByLabel('Precio actual (COP)').fill('180000');
   await editor(page).getByRole('button', { name: /^Guardar/ }).first().click();
   await expect(editor(page).locator('#ed-categoria')).toHaveAttribute('aria-invalid', 'true');
@@ -194,7 +194,7 @@ test('el menú sigue abierto si la ficha se repinta mientras está abierto (escr
   await color(f, 0).getByLabel(MENSAJE).fill('NIKE 7 CAMARAS P20⚠️NUMERACION DAMA💥$125.000\n📦📦DISPONIBLE $115.000');
   await expect(f.getByRole('textbox', { name: /^Modelo/ })).toHaveValue('7 CAMARAS P20');
   // Escribir el color deja un repintado diferido de la ficha; elegir el precio repinta en el acto.
-  await color(f, 0).getByRole('textbox', { name: /^Color \(obligatorio\)/ }).fill('BLANCO');
+  await color(f, 0).getByRole('textbox', { name: /^Color$/ }).fill('BLANCO');
   await f.locator('.importador-precios').getByRole('radio', { name: /125\.000/ }).click();
   const menu = await abrirMenu(f);
   await page.waitForTimeout(1200); // pasa el repintado diferido

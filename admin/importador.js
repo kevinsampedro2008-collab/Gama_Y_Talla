@@ -390,7 +390,7 @@
   }
 
   /* Etapa 20: un color preparado propone las tallas y el precio del proveedor de la publicación de la que
-     sale. Lo que se corrigió a mano en ese color no se toca. El nombre queda vacío y «Revisar». */
+     sale. Lo que se corrigió a mano en ese color no se toca. El nombre queda vacío. */
   function proponerDesde(o, c2) {
     if (!c2.editados.has("tallas")) {
       c2.tallasTexto = o.tallasTexto;
@@ -405,7 +405,6 @@
       c2.notaPrecios = o.notaPrecios;
       if (o.revisar.has("precio")) c2.revisar.add("precio"); else c2.revisar.delete("precio");
     }
-    if (!c2.color.trim()) c2.revisar.add("color");
     if (!c2.ventaManual) ventaAutomatica(c2);
   }
   // Cantidad de colores pedida: { vacio } | { n, valido }.
@@ -1325,7 +1324,7 @@
     const leidas = texto().leerCampoTallas(c.tallasTexto);
     const tallas = leidas.error ? "Tallas por corregir" : leidas.tallas.length ? `Tallas ${leidas.tallas.join(" · ")}` : "Sin tallas";
     const datos = nodo("div", "importador-color-resumen-datos");
-    datos.append(nodo("p", `importador-color-resumen-nombre${nombre ? "" : " es-vacio"}`, nombre || "Color sin nombre"),
+    datos.append(nodo("p", `importador-color-resumen-nombre${nombre ? "" : " es-vacio"}`, nombre || `Variante ${i + 1}`),
       nodo("p", "importador-color-resumen-precio", venta > 0 ? formatoPesos(venta) : proveedor > 0 ? `Proveedor ${formatoPesos(proveedor)} · venta por fijar` : "Sin precio"),
       nodo("p", "importador-color-resumen-tallas", `${tallas} · ${c.fotos.length === 1 ? "1 foto" : `${c.fotos.length} fotos`}`));
     if (pendienteDeColor(c)) datos.append(nodo("span", "importador-chip es-revisar", "Revisar"));
@@ -1374,7 +1373,7 @@
     if (c.pdf?.incompatible) mensajeCaja.append(nodo("p", "editor-nota importador-pdf-incompatible", c.pdf.incompatible));
     // Etapa 20: color preparado desde la publicación de la ficha («(2 colores)»).
     if (c.preparado && !c.texto.trim()) {
-      const nota = nodo("p", "importador-preparado", "Color preparado desde la publicación de esta ficha: propone sus tallas y su precio del proveedor. Escribe su nombre y añade sus fotos; si el proveedor envió un mensaje propio para este color, pégalo aquí.");
+      const nota = nodo("p", "importador-preparado", "Color preparado desde la publicación de esta ficha: propone sus tallas y su precio del proveedor. Añade fotos y, si lo necesitas, escribe el nombre del color; si el proveedor envió un mensaje propio para este color, pégalo aquí.");
       nota.id = `imp-${c.clave}-preparado`;
       mensajeCaja.append(nota);
     }
@@ -1427,8 +1426,8 @@
       }
     }
     const filaA = nodo("div", "campos-fila");
-    filaA.append(campo({ id: `imp-${c.clave}-color`, etiqueta: "Color", valor: c.color, max: 60, obligatorio: true, mayusculas: true, revisar: c.revisar.has("color"),
-      ayuda: "Por ejemplo: BLANCO CON ROJO. El cliente lo ve en la ficha.", datos: { color: c.clave, ccampo: "color" } }),
+    filaA.append(campo({ id: `imp-${c.clave}-color`, etiqueta: "Color", valor: c.color, max: 60, mayusculas: true,
+      ayuda: "Opcional. Puedes repetir el nombre.", datos: { color: c.clave, ccampo: "color" } }),
     campo({ id: `imp-${c.clave}-tallas`, etiqueta: "Tallas EU", valor: c.tallasTexto, revisar: c.revisar.has("tallas"),
       ayuda: "Separadas por punto y coma: 40; 41; 40,5; 41 1/3. También «40 al 44». Quedan «por revisar».", datos: { color: c.clave, ccampo: "tallasTexto" } }));
     const leidas = texto().leerCampoTallas(c.tallasTexto);
@@ -2847,13 +2846,9 @@
       errores.push({ campo: `imp-${f.clave}-decision`, mensaje: "Este modelo ya está en el catálogo: ábrelo en el editor o confirma que quieres crear otra ficha." });
     }
     if (f.colores.length > C.LIM.colores) errores.push({ campo: null, mensaje: `Como mucho ${C.LIM.colores} colores por zapatilla.` });
-    const nombres = new Set();
     f.colores.forEach((c, i) => {
       const nombre = c.color.trim() || `el color ${i + 1}`;
-      exigir(c.color.trim() && c.color.trim().length <= C.LIM.color, `imp-${c.clave}-color`, `Escribe el nombre del color ${i + 1}.`);
-      const k = mayus(c.color.trim());
-      if (k && nombres.has(k)) errores.push({ campo: `imp-${c.clave}-color`, mensaje: `Dos colores se llaman ${k}: cambia uno.` });
-      nombres.add(k);
+      exigir(c.color.trim().length <= C.LIM.color, `imp-${c.clave}-color`, `El nombre de la variante ${i + 1} admite hasta 60 caracteres.`);
       const venta = C.entero(c.venta);
       const error = errorDescuento(venta, importeAnterior(c.anterior));
       if (error) errores.push({ campo: `imp-${c.clave}-anterior`, mensaje: `${nombre} · ${error}` });
@@ -5413,6 +5408,9 @@
         exigir(cadenaHasta(c.anterior, 400), "El precio anterior del borrador no es válido.");
         for (const k of ["color", "proveedor", "venta", "tallasTexto", "muestra"]) exigir(cadenaHasta(String(c[k] ?? ""), 400), "Un color no es válido.");
         exigir(c.editados instanceof Set && c.revisar instanceof Set, "Un color no es válido.");
+        c.color ??= "";
+        exigir(cadenaHasta(c.color, 400), "El nombre de una variante no es válido.");
+        if (!c.color.trim()) c.revisar.delete("color");
         exigir(Array.isArray(c.fotos) && c.fotos.length <= fotos().LIMITES.fotosPorColor, "Un color tiene demasiadas fotos.");
         if (!Array.isArray(c.notas)) c.notas = [];
         if (!Array.isArray(c.reglas)) c.reglas = [];
@@ -6157,7 +6155,7 @@
         const primero = document.getElementById(`imp-${nuevos[0].clave}-titulo`);
         primero?.scrollIntoView({ block: "center" });
         primero?.focus({ preventScroll: true });
-        mensaje(`${nuevos.length === 1 ? "Se preparó 1 color" : `Se prepararon ${nuevos.length} colores`} en la ficha ${numero(f)}: escribe sus nombres y añade sus fotos. Proponen las tallas y el precio de la publicación.`, "ok");
+        mensaje(`${nuevos.length === 1 ? "Se preparó 1 color" : `Se prepararon ${nuevos.length} colores`} en la ficha ${numero(f)}: añade sus fotos y, si lo necesitas, escribe sus nombres. Proponen las tallas y el precio de la publicación.`, "ok");
         return true;
       }
       case "recordar-no":

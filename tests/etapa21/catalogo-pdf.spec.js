@@ -235,7 +235,7 @@ test.describe('importador: catálogo PDF', () => {
     await expect(hugo.getByLabel(/^Precio de venta/)).toHaveValue('174900');
     const samba = ficha(page, 4);
     await expect(colores(samba)).toHaveCount(2);
-    await expect(colores(samba).nth(1).getByRole('textbox', { name: /^Color \(obligatorio\)/ })).toHaveValue('VINOTINTO BLANCO');
+    await expect(colores(samba).nth(1).getByRole('textbox', { name: /^Color$/ })).toHaveValue('VINOTINTO BLANCO');
     await expect(colores(samba).nth(0).getByLabel(/^Tallas EU/)).toHaveValue('36; 37; 38; 39; 40');
     // «Ajustes para varias fichas»: el importe no se suma a un precio adoptado del PDF.
     await importador(page).locator('#imp-ajustes > summary').click();
@@ -251,7 +251,7 @@ test.describe('importador: catálogo PDF', () => {
     // Guardar solo el Winflo (como oculto): el coste no viaja; el precio guardado es el elegido.
     for (const i of [1, 2, 3, 4]) await ficha(page, i).getByRole('checkbox', { name: /^Incluir en el guardado/ }).uncheck();
     await radioPublico(winflo, 'Hombre').check();
-    await colores(winflo).nth(0).getByRole('textbox', { name: /^Color \(obligatorio\)/ }).fill('NEGRO');
+    await colores(winflo).nth(0).getByRole('textbox', { name: /^Color$/ }).fill('NEGRO');
     await elegirCategoria(winflo, 'RUNNING');
     await importador(page).getByRole('button', { name: /^Guardar lote como oculto/ }).click();
     await expect(winflo).toContainText('Guardada oculta', { timeout: 60000 });

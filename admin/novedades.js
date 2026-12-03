@@ -394,7 +394,7 @@
       if (errores.length) estado().abierto = true;
       return errores;
     }
-    const nombreDestino = (p, v) => [p ? `${p.marca} ${p.nombre}` : "", v?.color].filter(Boolean).join(" · ");
+    const nombreDestino = (p, v) => [p ? `${p.marca} ${p.nombre}` : "", v && (v.color || "Color sin nombre"), v?.codigo_variante].filter(Boolean).join(" · ");
 
     // ------------------------------------------------------------------ diferencias y clasificación
     const tallasAjustadas = () => ({ racional: comun().racional, equivalentes: comun().equivalentes });
@@ -461,9 +461,7 @@
     function erroresColor(x) {
       const n = datosColor(x);
       const errores = [];
-      if (!n.color) errores.push("Escribe el nombre del color.");
-      else if (n.color.length > comun().LIM.color) errores.push(`El color admite hasta ${comun().LIM.color} caracteres.`);
-      else if ((x.r.producto?.variantes || []).some((v) => mayus(v.color.trim()) === n.color)) errores.push(`La zapatilla ya tiene un color ${n.color}.`);
+      if (n.color.length > comun().LIM.color) errores.push(`El color admite hasta ${comun().LIM.color} caracteres.`);
       if (!Number.isInteger(n.venta) || n.venta <= 0 || n.venta > comun().LIM.precioMax) errores.push("Fija el precio de venta del color (número entero de pesos).");
       if (n.errorTallas) errores.push(n.errorTallas);
       if (n.muestra && !comun().MUESTRA_HEX.test(n.muestra)) errores.push("El tono del círculo debe ser un hexadecimal como #E8DCC8.");
@@ -835,7 +833,7 @@
         const fila = nodo("div", "importador-nov-candidato");
         if (!d) { fila.append(nodo("span", "importador-pdf-sinfoto", "—"), nodo("span", "", `Ya no está en el catálogo: ${[c.asociacion?.etiqueta?.marca, c.asociacion?.etiqueta?.modelo, c.asociacion?.etiqueta?.color].filter(Boolean).join(" · ")}`)); caja.append(fila); continue; }
         fila.append(miniaturaDestino(d.variante, `Foto de ${nombreDestino(d.producto, d.variante)}`),
-          nodo("span", "", `${nombreDestino(d.producto, d.variante)} · ${d.variante.codigo_variante} · ${ctx.textoPublico(d.producto.publico)} · ${estadoProducto(d.producto)}${c.exacta ? "" : " · foto parecida"}`));
+          nodo("span", "", `${nombreDestino(d.producto, d.variante)} · ${ctx.textoPublico(d.producto.publico)} · ${estadoProducto(d.producto)}${c.exacta ? "" : " · foto parecida"}`));
         if (!d.producto.retirado_en) {
           const b = boton("Es este color", "nov-elegir", "boton boton-secundario boton-mini", { entrada: e.id, producto: c.producto, variante: c.variante });
           b.setAttribute("aria-label", `${e.nombre}: es ${nombreDestino(d.producto, d.variante)}`);
@@ -979,7 +977,7 @@
       const n = r.dec.nuevo || {};
       if (e.clase === "pdf") {
         const rejilla = nodo("div", "importador-nov-campos");
-        rejilla.append(campo({ id: `imp-nov-${e.id}-color`, etiqueta: "Color", valor: n.color ?? e.leido.color, max: comun().LIM.color, mayusculas: true, obligatorio: true, datos: { nov: "nuevo-color", entrada: e.id } }),
+        rejilla.append(campo({ id: `imp-nov-${e.id}-color`, etiqueta: "Color", valor: n.color ?? e.leido.color, max: comun().LIM.color, mayusculas: true, ayuda: "Opcional. Puedes repetir el nombre.", datos: { nov: "nuevo-color", entrada: e.id } }),
           campo({ id: `imp-nov-${e.id}-venta`, etiqueta: "Precio de venta (COP)", valor: n.venta ?? "", modo: "numeric", max: 12, obligatorio: true, ayuda: [e.ventaSugerida ? `Venta sugerida: ${formatoPesos(e.ventaSugerida)}.` : "", e.costes.length ? `Coste: ${e.costes.map((c) => `${formatoPesos(c.importe)}${c.condicion ? ` (${c.condicion.toLocaleLowerCase("es")})` : ""}`).join(" o ")}.` : ""].filter(Boolean).join(" "), datos: { nov: "nuevo-venta", entrada: e.id } }),
           campo({ id: `imp-nov-${e.id}-tallas`, etiqueta: "Tallas EU", valor: n.tallas ?? e.tallas.join("; "), max: 200, ayuda: "Nacen «por revisar».", datos: { nov: "nuevo-tallas", entrada: e.id } }));
         caja.append(rejilla);
@@ -1068,8 +1066,8 @@
           fila.append(b);
         } else for (const v of [...(p.variantes || [])].sort((a, b) => a.orden - b.orden)) {
           const b = boton("", accion, "boton boton-secundario boton-mini importador-nov-color", { ...datos, producto: p.id, variante: v.id });
-          b.append(miniaturaDestino(v, ""), nodo("span", "", `${v.color} · ${v.codigo_variante}${v.activa ? "" : " · desactivado"}`));
-          b.setAttribute("aria-label", `Elegir ${p.nombre} ${v.color} ${v.codigo_variante}`);
+          b.append(miniaturaDestino(v, ""), nodo("span", "", `${v.color || "Color sin nombre"} · ${v.codigo_variante}${v.activa ? "" : " · desactivado"}`));
+          b.setAttribute("aria-label", `Elegir ${p.nombre} ${v.color || "color sin nombre"} ${v.codigo_variante}`);
           fila.append(b);
         }
         li.append(fila);
@@ -1219,7 +1217,7 @@
       const li = nodo("li", "importador-nov-relacion");
       li.dataset.relacion = a.id;
       const cuerpo = nodo("div", "importador-nov-datos");
-      const nombre = d ? `${nombreDestino(d.producto, d.variante)} · ${d.variante.codigo_variante}` : [a.etiqueta.marca, a.etiqueta.modelo, a.etiqueta.color].filter(Boolean).join(" · ") || "Sin nombre";
+      const nombre = d ? `${nombreDestino(d.producto, d.variante)}` : [a.etiqueta.marca, a.etiqueta.modelo, a.etiqueta.color].filter(Boolean).join(" · ") || "Sin nombre";
       const situacion = a.estado === "por-vincular" ? "Por vincular (de otro proyecto o usuario): no se usa sola." : !d ? "Ya no existe en el catálogo: queda para revisión." : d.producto.retirado_en ? "Zapatilla retirada: queda para revisión." : a.etiqueta.publico && a.etiqueta.publico !== (d.producto.publico || "") ? `Era para ${ctx.textoPublico(a.etiqueta.publico)} y ahora es para ${ctx.textoPublico(d.producto.publico) || "un público sin indicar"}: queda para revisión.` : !d.variante.activa ? "Color desactivado: queda para revisión." : "";
       cuerpo.append(nodo("p", "importador-nov-principal", nombre),
         nodo("p", "importador-nov-detalle", `${nombreProveedor(a.proveedor)} · ${a.tipo === "pdf" ? "foto de catálogo PDF" : "foto de WhatsApp"} · ${[a.origen.documento, a.origen.lugar, a.origen.fecha ? ctx.fechaDoc(a.origen.fecha) : ""].filter(Boolean).join(", ")} · confirmada el ${ctx.formatoFecha(a.creado) || "—"}`));
@@ -1284,7 +1282,7 @@
     }
 
     // ------------------------------------------------------------------ recordar relaciones
-    const etiquetaDe = (p, v, color = "") => ({ marca: p.marca, modelo: p.nombre, publico: p.publico || "", color: v?.color || color, codigo: p.codigo_interno || "", codigoColor: v?.codigo_variante || "" });
+    const etiquetaDe = (p, v, color = "") => ({ marca: p.marca, modelo: p.nombre, publico: p.publico || "", color: v ? v.color : color, codigo: p.codigo_interno || "", codigoColor: v?.codigo_variante || "" });
     function asociacionesDe(e, producto, variante, via, color = "") {
       const proveedor = proveedorActual();
       const ahora = new Date().toISOString();

@@ -125,7 +125,7 @@
     // Etapa 20.
     "Hugo Boss",
     // Etapa 26: marca de calzado que llega en las publicaciones del proveedor («KARL LAGERFELD»).
-    "Karl Lagerfeld"
+    "Karl Lagerfeld", "Armani Exchange"
   ];
 
   const sinTildes = (t) => String(t ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "");
@@ -510,6 +510,7 @@
     const tallas = [];
     const aisladas = [];
     const candidatas = [];
+    const identificadores = { marca: "", modelo: "" };
 
     const lineas = String(texto || "").split(/\r?\n/);
     // «Numeración» al final de una línea y el público al principio de la siguiente («NUMERACIÓN 💥⏎ DAMA»):
@@ -620,40 +621,52 @@
       // Público: la expresión entera sale de la línea; se suma lo de todas las líneas.
       const pub = extraerPublico(linea);
       for (const k of Object.keys(publicos)) publicos[k] = publicos[k] || pub[k];
-      // Lo que queda sin precio, tallas, público ni palabras de relleno puede ser el modelo o el color.
-      const restante = limpiarLinea(pub.resto.replace(RELLENO, " ").replace(/[,;:|]+/g, " ")).replace(BORDES, "").trim();
+      // Las etiquetas explícitas permiten separar marca y modelo aun sin conocer la marca.
+      const etiqueta = /^\s*(marca|modelo)\s*[:–-]\s*(.*)$/iu.exec(pub.resto);
+      const restante = limpiarLinea((etiqueta ? etiqueta[2] : pub.resto).replace(RELLENO, " ").replace(/[,;:|]+/g, " ")).replace(BORDES, "").trim();
       if (!restante || clave(restante).length < 2) continue;
       if (PROMO.test(clave(restante))) { omitido.promocional += 1; continue; }
       if (FRASE_CONTACTO.test(restante) && !buscarMarca(restante, listaMarcas)) { omitido.contacto += 1; continue; }
       if (conPrecio && CONDICION_PRECIO.test(clave(restante))) continue;
       if (soloColores(restante)) { color = color || restante; continue; }
-      candidatas.push(restante);
+      const nombre = clave(restante);
+      if (!/\p{L}/u.test(restante) || /^(?:marca|modelo|referencia|ref|tallas?|eu|eur|cop)\b[\s\d]*$/u.test(nombre)
+        || /^(?:entrega inmediata|excelente calidad|al por mayor|aprovecha|pide ya|compra ya|hoy|contra entrega)\b/u.test(nombre)) continue;
+      if (etiqueta) identificadores[etiqueta[1].toLowerCase()] ||= restante;
+      else candidatas.push(restante);
     }
     const publico = publicoDe(publicos);
 
     // Marca y modelo: la primera línea con una marca conocida; si no hay, la primera candidata.
     let marca = "";
     let modelo = "";
+    const nombres = candidatas.filter((l) => !clave(l).split(" ").every((p) => GENERICAS.has(p)));
     const leidas = candidatas.map((l) => ({ l, m: buscarMarca(l, listaMarcas) }));
     const conMarca = leidas.find((x) => x.m);
-    if (conMarca) {
+    if (identificadores.marca || identificadores.modelo) {
+      marca = identificadores.marca || conMarca?.m.marca || "";
+      modelo = identificadores.modelo || candidatas.find((l) => clave(l) !== clave(marca)) || "";
+      if (!identificadores.modelo && conMarca && clave(conMarca.m.marca) === clave(marca)) {
+        modelo = quitarMarca(conMarca.l, conMarca.m.texto) || modelo;
+      }
+    } else if (conMarca) {
       marca = conMarca.m.marca;
       modelo = quitarMarca(conMarca.l, conMarca.m.texto);
       if (conMarca.m.alias) anotarRegla(`«${conMarca.m.texto}» = ${conMarca.m.marca} (alias de marca, perfil «${regla.nombre}»).`);
       // La marca sola en su línea («ON⏎CLOUD REMIX»): el modelo es la siguiente línea sin marca.
       if (!clave(modelo)) modelo = leidas.slice(leidas.indexOf(conMarca) + 1).find((x) => !x.m)?.l || "";
-    } else if (candidatas.length) {
-      modelo = candidatas[0];
-      revisar.add("marca");
-      notas.push("No reconocimos la marca: escríbela.");
-    } else {
-      revisar.add("marca");
+    } else if (nombres.length) {
+      modelo = nombres[0];
     }
     modelo = modelo.replace(/\s+/g, " ").trim();
+    const contextoSinResolver = /\b(?:envios? gratis|entrega inmediata|por mayor|ninas?|ninos?)\b/u.test(clave(modelo));
+    if (!marca && modelo && (identificadores.modelo || nombres.length === 1) && modelo.length <= 60 && !contextoSinResolver) marca = modelo;
+    if (!modelo && marca) modelo = marca;
+    if (!marca) revisar.add("marca");
     if (!modelo) revisar.add("modelo");
     // Una marca del catálogo (o la de un alias del perfil) se escribe como está allí; una de la lista base,
     // con mayúscula inicial.
-    if (marca && !marcas.includes(marca) && !conMarca?.m.alias) marca = titulo(marca);
+    if (conMarca && marca === conMarca.m.marca && !marcas.includes(marca) && !conMarca.m.alias) marca = titulo(marca);
 
     if (publico === "unisex" && !publicos.unisex) notas.push("Nombra caballero y dama: público Unisex.");
     if (!publico) revisar.add("publico");
@@ -718,7 +731,6 @@
       notas.push(...notasRegla);
     }
     if (!tallasUnicas.length) revisar.add("tallas");
-    if (!color) revisar.add("color");
     // Etapa 20: cantidad de colores. Una sola cantidad positiva es válida (el límite del catálogo lo
     // comprueba el importador); varias distintas o un cero quedan por revisar.
     // Válida: un único entero (sin signo ni decimales) entre 1 y el límite del catálogo. Lo demás queda
@@ -872,7 +884,7 @@
   function claveModelo(marca, modelo) {
     const m = clave(marca);
     let n = clave(modelo);
-    if (m && (n === m || n.startsWith(`${m} `))) n = n.slice(m.length).trim();
+    if (m && n.startsWith(`${m} `)) n = n.slice(m.length).trim();
     return m && n ? `${m}|${n}` : "";
   }
 

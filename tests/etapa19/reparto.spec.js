@@ -178,9 +178,9 @@ test('mensaje Reebok: PRINCENSA, Unisex y tallas 36–44; sin público se pide y
   const lectura = c1.locator('.importador-lectura');
   await expect(lectura).toContainText('Se omitió un teléfono y una frase de contacto.');
   await expect(lectura).toContainText('Tallas propuestas por «todas las tallas» (Unisex: 36 a 44).');
-  await expect(lectura).toContainText('Revisa: color.');
+  await expect(lectura).not.toContainText('Revisa: color.');
   expect(await f1.getByRole('group', { name: /^Público en la tienda/ }).evaluate((n) => n.classList.contains('es-revisar'))).toBe(false);
-  expect(await c1.getByRole('textbox', { name: /^Color \(obligatorio\)/ }).evaluate((n) => Boolean(n.closest('.es-revisar')))).toBe(true);
+  expect(await c1.getByRole('textbox', { name: /^Color$/ }).evaluate((n) => Boolean(n.closest('.es-revisar')))).toBe(false);
   const valores = await f1.locator('input:not([type=radio]):not([type=checkbox]):not([type=file]):not([type=color])').evaluateAll((ns) => ns.map((n) => n.value).join(' | '));
   expect(valores).not.toMatch(/3000000000|dinos|ayudamos|todas/i);
   await c1.locator('.importador-lectura').scrollIntoViewIfNeeded();
@@ -215,7 +215,7 @@ test('mensaje Reebok: PRINCENSA, Unisex y tallas 36–44; sin público se pide y
 
   // Se guarda la ficha 1: tallas «por revisar» y público Unisex.
   await f1.getByRole('textbox', { name: /^Modelo/ }).fill('PRINCENSA P19');
-  await c1.getByRole('textbox', { name: /^Color \(obligatorio\)/ }).fill('NEGRO');
+  await c1.getByRole('textbox', { name: /^Color$/ }).fill('NEGRO');
   await elegirCategoria(f1, 'URBANAS');
   await c1.getByLabel(/^Precio de venta/).fill('150000');
   await importador(page).getByRole('button', { name: /Guardar lote como oculto/ }).click();

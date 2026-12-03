@@ -767,7 +767,7 @@
     }
     const img = document.createElement("img");
     img.src = url;
-    img.alt = foto.alt || `${p.nombre} en color ${v.color}`;
+    img.alt = foto.alt || `${p.nombre} en ${v.color ? `color ${v.color}` : `variante ${v.codigo_variante}`}`;
     img.width = 160;
     img.height = 160;
     img.loading = "lazy";
@@ -785,7 +785,7 @@
     li.dataset.varianteId = v.id;
     li.append(miniaturaVariante(p, v));
     const cabecera = nodo("div", "variante-cabecera");
-    cabecera.append(nodo("span", "variante-color", v.color));
+    cabecera.append(nodo("span", "variante-color", v.color || "Color sin nombre"));
     const datos = nodo("span", "variante-datos");
     datos.append(nodo("span", "codigo codigo-suave", v.codigo_variante));
     // Referencia que ve el cliente (16.1): la propia si se escribió; si no, es el mismo código.
@@ -817,7 +817,7 @@
       return li;
     }
     const tallas = nodo("ul", "tallas");
-    tallas.setAttribute("aria-label", `Tallas EU de ${p.nombre}, color ${v.color}. Pulsa una talla para seleccionarla o quitarla; puedes elegir tallas de varios modelos y colores`);
+    tallas.setAttribute("aria-label", `Tallas EU de ${p.nombre}, ${v.color ? `color ${v.color}` : `variante ${v.codigo_variante}`}. Pulsa una talla para seleccionarla o quitarla; puedes elegir tallas de varios modelos y colores`);
     for (const t of v.tallas) {
       const item = nodo("li");
       const boton = nodo("button", `talla ${ESTADOS[t.efectivo].clase}`, t.talla);
@@ -919,15 +919,15 @@
       const grupo = nodo("li", "seleccion-grupo");
       const cabecera = nodo("div", "seleccion-grupo-cabecera");
       const nombre = nodo("p", "seleccion-grupo-nombre");
-      nombre.append(nodo("strong", "", `${producto.nombre} · ${variante.color}`), " ", nodo("span", "codigo", variante.codigo_variante));
+      nombre.append(nodo("strong", "", `${producto.nombre} · ${variante.color || variante.codigo_variante}`), " ", nodo("span", "codigo", variante.codigo_variante));
       const ir = nodo("button", "boton boton-texto boton-compacto", "Ir al color");
       ir.type = "button";
       ir.dataset.accion = "ir-al-color";
       ir.dataset.varianteId = variante.id;
-      ir.setAttribute("aria-label", `Ir a ${producto.nombre} · ${variante.color} en el catálogo`);
+      ir.setAttribute("aria-label", `Ir a ${producto.nombre} · ${variante.color || variante.codigo_variante} en el catálogo`);
       cabecera.append(nombre, ir);
       const lista = nodo("ul", "detalle-seleccion");
-      lista.setAttribute("aria-label", `Tallas seleccionadas de ${producto.nombre} · ${variante.color}`);
+      lista.setAttribute("aria-label", `Tallas seleccionadas de ${producto.nombre} · ${variante.color || variante.codigo_variante}`);
       for (const t of tallas) lista.append(detalleTalla(t));
       grupo.append(cabecera, lista);
       grupos.append(grupo);
@@ -2841,7 +2841,7 @@
     }
     for (const p of catalogo) for (const v of p.variantes) {
       const t = v.tallas.find((x) => x.id === h.fila_id);
-      if (t) return `${p.nombre} · ${v.color} · talla ${t.talla}`;
+      if (t) return `${p.nombre} · ${v.color || v.codigo_variante} · talla ${t.talla}`;
     }
     const encontrado = color(fila.variante_id);
     if (encontrado) return `${encontrado.p.nombre} · ${encontrado.v.color} · talla ${fila.talla}`;

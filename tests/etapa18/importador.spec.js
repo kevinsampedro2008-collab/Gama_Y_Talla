@@ -146,7 +146,7 @@ test('lee los dos mensajes del proveedor en el navegador y omite teléfono y tex
   await expect(color(f1, 0).getByLabel(/^Tallas EU/)).toHaveValue('40; 41; 42; 43; 44');
   await expect(color(f1, 0).locator('.importador-tallas-leidas')).toHaveText('5 tallas: 40 · 41 · 42 · 43 · 44');
   // El color no viene en el mensaje: queda vacío y marcado para revisar.
-  await expect(color(f1, 0).getByRole('textbox', { name: /^Color \(obligatorio\) Revisar/ })).toHaveValue('');
+  await expect(color(f1, 0).getByRole('textbox', { name: /^Color$/ })).toHaveValue('');
   await expect(color(f1, 0).locator('.importador-lectura')).toContainText('Se omitió un teléfono y una línea promocional');
   // Ni el teléfono ni «RECARGA» pasan a ningún campo de la ficha.
   const valores = await f1.locator('input:not([type=radio]):not([type=checkbox]):not([type=file])').evaluateAll((ns) => ns.map((n) => n.value).join(' | '));
@@ -180,7 +180,7 @@ test('agrupa colores, fija el precio de venta, guarda oculto y la tienda mezcla 
     await pegar(color(ficha(page, i), 0), t);
     await expect(campoFicha(ficha(page, i), 'Modelo')).toHaveValue('9060 P18');
   }
-  await expect(color(ficha(page, 0), 0).getByRole('textbox', { name: /^Color \(obligatorio\)/ })).toHaveValue('BLANCO CON ROJO');
+  await expect(color(ficha(page, 0), 0).getByRole('textbox', { name: /^Color$/ })).toHaveValue('BLANCO CON ROJO');
   // Fotos: dos para «Blanco con rojo» (la segunda pasa a principal), una para cada uno de los otros.
   await color(ficha(page, 0), 0).locator('input[type=file]').setInputFiles([archivos.grande, archivos.adecuada]);
   await esperarFotosListas(color(ficha(page, 0), 0), 2);
@@ -208,7 +208,7 @@ test('agrupa colores, fija el precio de venta, guarda oculto y la tienda mezcla 
   await expect.poll(() => totalFichas(page)).toBe(1);
   const f = ficha(page, 0);
   await expect(f.locator('.importador-color')).toHaveCount(3);
-  await expect(color(f, 1).getByRole('textbox', { name: /^Color \(obligatorio\)/ })).toHaveValue('BLANCO CON AZUL');
+  await expect(color(f, 1).getByRole('textbox', { name: /^Color$/ })).toHaveValue('BLANCO CON AZUL');
   // Una línea que solo tiene tallas («38; 39») también se lee como tallas.
   await expect(color(f, 1).getByLabel(/^Tallas EU/)).toHaveValue('38; 39');
 

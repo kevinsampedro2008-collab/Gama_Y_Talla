@@ -87,7 +87,7 @@ test.describe('lector', () => {
   test('mensaje Hugo Boss: marca, público, tallas, precio y 2 colores; sin modelo inventado; teléfono y enlace omitidos', async ({ page }) => {
     const [r] = await leer(page, [HUGO]);
     expect(r).toMatchObject({ marca: 'Hugo Boss', modelo: '', publico: 'hombre', precio: 125000, tallas: ['40', '41', '42', '43', '44'], n: 2 });
-    expect(r.revisar).toEqual(expect.arrayContaining(['modelo', 'color']));
+    expect(r.revisar).toEqual(expect.arrayContaining(['modelo']));
     expect(r.omitido).toMatchObject({ telefonos: 1, contacto: 1 });
   });
 });
@@ -112,7 +112,7 @@ test.describe('importador', () => {
   test.afterEach(async () => { await limpiar20(); });
 
   const colores = (f) => f.locator('.importador-color');
-  const nombre = (c) => c.getByRole('textbox', { name: /^Color \(obligatorio\)/ });
+  const nombre = (c) => c.getByRole('textbox', { name: /^Color$/ });
   const tallas = (c) => c.getByLabel(/^Tallas EU/);
   const proveedor = (c) => c.getByLabel(/^Precio del proveedor/);
   const cantidad = (f) => f.getByRole('textbox', { name: /^Cantidad de colores/ });
@@ -152,7 +152,7 @@ test.describe('importador', () => {
     await expect(colores(nike).nth(0).locator('h4')).toHaveText('Color 1');
     await expect(colores(nike).nth(1).locator('h4')).toHaveText('Color 2');
     await expect(nombre(colores(nike).nth(1))).toHaveValue('');
-    await expect(nombre(colores(nike).nth(1)).locator('xpath=ancestor::div[contains(@class,"campo")][1]')).toHaveClass(/es-revisar/);
+    await expect(nombre(colores(nike).nth(1)).locator('xpath=ancestor::div[contains(@class,"campo")][1]')).not.toHaveClass(/es-revisar/);
     // Proponen las tallas y el precio del proveedor de la publicación; sin mensaje ni fotos propios.
     await expect(tallas(colores(nike).nth(1))).toHaveValue('36; 37; 38; 39');
     await expect(proveedor(colores(nike).nth(1))).toHaveValue('200000');
@@ -306,7 +306,7 @@ test.describe('importador', () => {
     expect(problemas).toEqual([]);
   });
 
-  test('guardar: cada variante con su nombre real (no «Color N»); sin nombre no se guarda', async ({ page }) => {
+  test('guardar: la variante sin nombre queda vacía y conserva su precio y tallas', async ({ page }) => {
     const problemas = await entrarAlPanel(page, admin);
     await abrirImportador(page);
     const s = await pegarVarias(page, 'Vans Era P20 Hombre (2 colores) $110.000 40 al 42\nColor: NEGRO');
@@ -316,13 +316,9 @@ test.describe('importador', () => {
     await colores(f).nth(0).getByLabel(/^Precio de venta/).fill('160000');
     await colores(f).nth(1).getByLabel(/^Precio de venta/).fill('165000');
     await importador(page).getByRole('button', { name: 'Guardar lote como oculto (1)' }).click();
-    await expect(f.locator('.importador-errores')).toContainText('Escribe el nombre del color 2.');
-    expect(await productos20()).toEqual([]);
-    await nombre(colores(f).nth(1)).fill('blanco');
-    await importador(page).getByRole('button', { name: 'Guardar lote como oculto (1)' }).click();
     await expect(f.locator('.importador-estado')).toContainText('Guardada oculta · GT-', { timeout: 30000 });
     const [p] = await productos20();
-    expect(p.variantes.map((v) => [v.color, v.precio]).sort()).toEqual([['BLANCO', 165000], ['NEGRO', 160000]]);
+    expect(p.variantes.map((v) => [v.color, v.precio]).sort()).toEqual([['', 165000], ['NEGRO', 160000]]);
     expect(p.variantes.flatMap((v) => v.tallas.map((t) => t.estado))).toEqual(Array(6).fill('REVISAR'));
     expect(problemas).toEqual([]);
   });
