@@ -40,6 +40,7 @@
   <!-- Conexión con el catálogo real (no versionada): ver config.ejemplo.js y README.md. -->
   <script src="config.js" defer></script>
   <script src="assets/js/precios.js" defer></script>
+  <script src="assets/js/resumen-pedido.js" defer></script>
   <script src="app.js" defer></script>
   <script type="module" src="assets/js/catalog-intro.js"></script>
 </head>
@@ -388,6 +389,7 @@
         </dl>
         <p class="carrito-envio-aviso" id="carrito-envio-aviso"><svg class="icono" aria-hidden="true"><use href="#icono-info"></use></svg>Completa tus datos de envío para continuar.</p>
         <button class="boton boton-whatsapp boton-ancho" id="carrito-enviar" type="button" aria-describedby="carrito-envio-aviso"><svg class="icono" aria-hidden="true"><use href="#icono-whatsapp-solido"></use></svg>Enviar pedido por WhatsApp</button>
+        <button class="boton boton-texto boton-ancho" id="carrito-enviar-sin-fotos" type="button" hidden>Continuar sin enlace a fotos</button>
       </footer>
     </div>
   </dialog>
@@ -463,6 +465,7 @@
         <div class="envio-acciones">
           <button class="boton boton-claro" type="button" data-envio-editar>Cambiar dirección de envío</button>
           <button class="boton boton-whatsapp" id="envio-enviar" type="button"><svg class="icono" aria-hidden="true"><use href="#icono-whatsapp-solido"></use></svg>Enviar este par por WhatsApp</button>
+          <button class="boton boton-texto" id="envio-enviar-sin-fotos" type="button" hidden>Continuar sin enlace a fotos</button>
         </div>
       </section>
     </div>

@@ -40,7 +40,8 @@ const INMUTABLE = 'public, max-age=31536000, immutable';
 
 // ---------------------------------------------------------------- lista explícita de archivos
 const ARCHIVOS = [
-  'index.html', 'styles.css', 'app.js', 'favicon.svg', 'assets/js/precios.js',
+  'index.html', 'styles.css', 'app.js', 'favicon.svg', 'assets/js/precios.js', 'assets/js/resumen-pedido.js',
+  'pedido/index.html', 'pedido/pedido.css', 'pedido/pedido.js',
   'data/guias-tallas.json',
   'privacidad/index.html', 'privacidad/privacidad.css',
   'assets/css/catalog-intro.css',
@@ -192,6 +193,7 @@ export function construir({ raiz = RAIZ_REPO, salida, env = process.env } = {}) 
     '/', '  Cache-Control: public, max-age=0, must-revalidate', '/index.html', '  Cache-Control: public, max-age=0, must-revalidate',
     '/config.js', '  Cache-Control: no-store',
     '/admin/config.js', '  Cache-Control: no-store',
+    '/pedido/*', '  X-Robots-Tag: noindex, nofollow', '  Referrer-Policy: no-referrer', '  Cache-Control: no-store',
     '/admin/*', '  X-Robots-Tag: noindex, nofollow', '  Referrer-Policy: no-referrer',
     RUTA_TRABAJADOR_WEBP, `  Content-Security-Policy: ${CSP_TRABAJADOR_WEBP}`,
     '/admin/vendor/jsquash-webp-1.5.0/codec/enc/webp_enc.wasm', '  Content-Type: application/wasm',
@@ -213,7 +215,7 @@ export function construir({ raiz = RAIZ_REPO, salida, env = process.env } = {}) 
 // archivos versionados de _headers existen y son los únicos «immutable».
 export function verificarPaquete(destino, versionados) {
   const problemas = [];
-  const fuentes = ['index.html', 'styles.css', 'app.js', 'assets/js/precios.js', 'assets/js/catalog-intro.js', 'assets/js/catalog-intro-escena.js', 'assets/css/catalog-intro.css', 'admin/index.html', 'admin/admin.js', 'admin/editor.js', 'admin/fotos.js', 'admin/admin.css', 'admin/texto-proveedor.js', 'admin/importador.js', 'admin/separar-publicaciones.js', 'admin/borradores.js', 'admin/categorias.js', 'admin/catalogo-pdf.js', 'admin/inventario.js', 'admin/novedades.js', 'admin/leer-zip.js', 'admin/exportacion-chat.js', 'admin/importar-chat.js', 'admin/plazo.js', 'admin/desplazamiento.js', 'admin/sugerir-colores.js', 'admin/visor-foto.js', 'admin/leer-captura.js']
+  const fuentes = ['index.html', 'styles.css', 'app.js', 'assets/js/precios.js', 'assets/js/resumen-pedido.js', 'pedido/index.html', 'pedido/pedido.css', 'pedido/pedido.js', 'assets/js/catalog-intro.js', 'assets/js/catalog-intro-escena.js', 'assets/css/catalog-intro.css', 'admin/index.html', 'admin/admin.js', 'admin/editor.js', 'admin/fotos.js', 'admin/admin.css', 'admin/texto-proveedor.js', 'admin/importador.js', 'admin/separar-publicaciones.js', 'admin/borradores.js', 'admin/categorias.js', 'admin/catalogo-pdf.js', 'admin/inventario.js', 'admin/novedades.js', 'admin/leer-zip.js', 'admin/exportacion-chat.js', 'admin/importar-chat.js', 'admin/plazo.js', 'admin/desplazamiento.js', 'admin/sugerir-colores.js', 'admin/visor-foto.js', 'admin/leer-captura.js']
     .filter((f) => fs.existsSync(path.join(destino, f)));
   const trabajadorWebp = path.join(destino, RUTA_TRABAJADOR_WEBP);
   if (!fs.existsSync(trabajadorWebp)) problemas.push(`Falta ${RUTA_TRABAJADOR_WEBP} en el paquete.`);
@@ -242,7 +244,7 @@ export function verificarPaquete(destino, versionados) {
   }
   // 18: todo <script src> y <link href> local de las dos páginas existe en el paquete (un archivo
   // nuevo que se olvida en la lista de copia rompería el panel sin que nada más lo detecte).
-  for (const pagina of ['index.html', 'admin/index.html']) {
+  for (const pagina of ['index.html', 'admin/index.html', 'pedido/index.html']) {
     if (!fs.existsSync(path.join(destino, pagina))) continue;
     const html = fs.readFileSync(path.join(destino, pagina), 'utf8');
     for (const m of html.matchAll(/<(?:script[^>]*\ssrc|link[^>]*\shref)="([^"#?]+)"/g)) {

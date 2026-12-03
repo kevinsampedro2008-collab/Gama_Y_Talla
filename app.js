@@ -147,7 +147,7 @@ const normalizarTexto = (valor) => String(valor ?? "").normalize("NFD").replace(
    un hexadecimal validado; sin ella, un nombre INEQUÍVOCO se resuelve con esta paleta y uno
    compuesto o desconocido usa un círculo neutro identificable, siempre con el nombre real del color. */
 const PUBLICOS = Object.freeze({ hombre: "Caballero", dama: "Dama", unisex: "Unisex" });
-const etiquetaPublico = (publico) => (Object.hasOwn(PUBLICOS, publico) ? PUBLICOS[publico] : "");
+const etiquetaPublico = (publico, etiquetas = PUBLICOS) => (Object.hasOwn(etiquetas, publico) ? etiquetas[publico] : "");
 // 17: en los filtros, Marca, Categoría y Público se leen con la primera letra en mayúscula y el resto
 // en minúscula («ADIDAS» → «Adidas», «BOTAS CASUALES» → «Botas casuales»). Solo cambia el texto
 // visible: los valores guardados, las claves de selección y los recuentos siguen siendo los mismos.
@@ -309,7 +309,7 @@ function bloqueDatosEnvio(envio) {
 
 /* Un pedido siempre lleva datos de envío válidos: quien lo arma (carrito o ficha) los comprueba
    antes, y aquí se exige otra vez. Los importes salen del estado ACTUAL de las líneas. */
-function crearMensajePedido(lineas, envio) {
+function crearMensajePedido(lineas, envio, resumenVisual = "") {
   const resumen = resumenCarrito(lineas);
   const partes = [ENCABEZADO_PEDIDO, SEPARADOR_PEDIDO, ""];
   if (lineas.some((linea) => linea.producto.prueba)) partes.push("Nota: pedido de prueba con productos ficticios.", "");
@@ -320,6 +320,7 @@ function crearMensajePedido(lineas, envio) {
       ["Variante", variante.distinguir ? `Variante ${variante.numero}` : ""],
       ["Referencia", variante.referencia],
       ["Talla EU", talla],
+      ["Género", etiquetaPublico(producto.publico, window.GamaTallaResumenPedido.generos) || "Por confirmar"],
       ["Cantidad", cantidad],
       ["Precio unit.", precioMensaje(variante.precio)],
       ["Subtotal", variante.precio > 0 ? precioMensaje(variante.precio * cantidad) : "Por confirmar"],
@@ -330,14 +331,79 @@ function crearMensajePedido(lineas, envio) {
   partes.push(...bloqueDatosEnvio(envio), ...cierreTotales(resumen));
   if (resumen.hayPorConfirmar && !resumen.todosPorConfirmar) partes.push("No incluye los productos con precio por confirmar.");
   partes.push("", "Quedo a la espera de confirmación. ¡Gracias!");
+  if (resumenVisual) partes.push("", `📸 Ver fotos de este pedido: ${resumenVisual}`);
   return partes.join("\n");
 }
 
 // Cuando el pedido no cabe en el enlace: abre el chat con lo esencial (también los datos de
 // envío) y el detalle completo se pega aparte.
-function crearMensajeAlternativo(lineas, envio) {
+function crearMensajeAlternativo(lineas, envio, resumenVisual = "") {
   const resumen = resumenCarrito(lineas);
-  return [ENCABEZADO_PEDIDO, SEPARADOR_PEDIDO, "", textoUnidades(resumen.unidades), "", ...bloqueDatosEnvio(envio), ...cierreTotales(resumen), "", "Te envío el detalle completo en el siguiente mensaje."].join("\n");
+  const inicio = [ENCABEZADO_PEDIDO, SEPARADOR_PEDIDO, "", textoUnidades(resumen.unidades), ""];
+  const fin = ["", "Te envío el detalle completo en el siguiente mensaje."];
+  if (resumenVisual) fin.push("", `📸 Ver fotos de este pedido: ${resumenVisual}`);
+  const conEnvio = [...inicio, ...bloqueDatosEnvio(envio), ...cierreTotales(resumen), ...fin].join("\n");
+  return enlaceWhatsApp(conEnvio).length <= CONFIG.limiteEnlaceWhatsApp
+    ? conEnvio : [...inicio, ...cierreTotales(resumen), ...fin].join("\n");
+}
+
+const resumenPedidos = window.GamaTallaResumenPedido.crearPreparador({ url: CONFIG.catalogoUrl, clave: CONFIG.catalogoClave });
+const avisoPreparacion = "Preparando el enlace a las fotos. Cuando esté listo, pulsa de nuevo el botón de WhatsApp.";
+const falloPreparacion = "No pudimos preparar el enlace a las fotos. Pulsa el botón de WhatsApp para reintentar o continúa solo con el texto.";
+const ultimoEnvio = { carrito: -Infinity, directo: -Infinity };
+
+function seleccionResumen(lineas) {
+  return lineas.map(({ producto, variante, talla, cantidad }) => ({
+    producto: producto.id, variante: variante.id, referencia: variante.referencia, talla, cantidad,
+    foto: window.GamaTallaResumenPedido.direccionFoto(variante.fotoCatalogo, resumenPedidos.origen) ? variante.fotoCatalogo : null,
+    publico: producto.publico, marca: producto.marca, modelo: producto.nombre, color: variante.color
+  }));
+}
+
+function alcanceResumen(modo) {
+  const carrito = modo === "carrito";
+  const visible = carrito ? carritoDialogo()?.open : ventanaEnvio()?.open && contextoEnvio === "directo" && !$("#envio-revision").hidden;
+  const par = carrito ? null : lineaDirecta();
+  const lineas = carrito ? lineasComprables() : par ? [par] : [];
+  return visible && lineas.length && datosEnvioValidos() ? seleccionResumen(lineas) : [];
+}
+
+function actualizarOpcionTexto(modo) {
+  const boton = modo === "carrito" ? $("#carrito-enviar-sin-fotos") : $("#envio-enviar-sin-fotos");
+  if (boton) boton.hidden = resumenPedidos.estado(alcanceResumen(modo))?.estado !== "fallida";
+}
+
+function prepararResumen(modo, { aviso = false, reintentar = false } = {}) {
+  const seleccion = alcanceResumen(modo);
+  if (!seleccion.length) return;
+  const anterior = resumenPedidos.estado(seleccion);
+  if (anterior && !reintentar) return;
+  const firma = resumenPedidos.claveDe(seleccion);
+  const informar = modo === "carrito" ? notificarCarrito : (texto) => { $("#envio-aviso").textContent = texto; };
+  if (aviso) informar(avisoPreparacion);
+  const promesa = resumenPedidos.preparar(seleccion);
+  actualizarOpcionTexto(modo);
+  promesa.then(() => {
+    if (resumenPedidos.claveDe(alcanceResumen(modo)) !== firma) return;
+    const fallo = resumenPedidos.estado(seleccion)?.estado === "fallida";
+    actualizarOpcionTexto(modo);
+    if (fallo || aviso) informar(fallo ? falloPreparacion : "El enlace a las fotos está listo. Pulsa WhatsApp para enviar el pedido.");
+  });
+}
+
+function enlaceResumen(modo, lineas, soloTexto) {
+  const intento = resumenPedidos.estado(seleccionResumen(lineas));
+  if (soloTexto && intento?.estado === "fallida") return "";
+  if (intento?.estado === "lista") return intento.url;
+  prepararResumen(modo, { aviso: true, reintentar: true });
+  return null;
+}
+
+function permitirEnvio(modo) {
+  const ahora = performance.now();
+  if (ahora - ultimoEnvio[modo] < 600) return false;
+  ultimoEnvio[modo] = ahora;
+  return true;
 }
 
 /* ---------- Datos de envío: libreta de direcciones (etapa 16.2) ----------
@@ -736,6 +802,7 @@ function normalizarVariante(bruto, base, idsUsados) {
     forma: miniatura ? "foto" : "circulo",
     miniatura,
     fotoPrincipal: imagenes[0],
+    fotoCatalogo: fotosPropias[0] || null,
     imagenes: imagenes.map(rutaImagen),
     tallasDisponibles: disponibles,
     tallasAgotadas: agotadas,
@@ -3808,11 +3875,12 @@ function ocultarRespaldoCarrito() {
 }
 
 // El pedido del carrito tal como se enviaría AHORA, o null si no se puede pedir.
-function pedidoCarritoActual() {
+function pedidoCarritoActual(soloTexto = false) {
   const lineas = lineasComprables();
   const envio = datosEnvioValidos();
   if (!lineas.length || !envio) return null;
-  const mensaje = crearMensajePedido(lineas, envio);
+  const resumenVisual = soloTexto ? "" : resumenPedidos.estado(seleccionResumen(lineas))?.url;
+  const mensaje = crearMensajePedido(lineas, envio, resumenVisual);
   return { lineas, envio, mensaje, largo: enlaceWhatsApp(mensaje).length > CONFIG.limiteEnlaceWhatsApp };
 }
 
@@ -3820,6 +3888,7 @@ function pedidoCarritoActual() {
 // con el pedido y los datos de AHORA; si ya no hace falta (sin líneas, sin datos válidos o ya
 // no es largo), se oculta y se vacía. Largo o no se decide siempre con el mensaje actual.
 function sincronizarRespaldoCarrito(pedido) {
+  actualizarOpcionTexto("carrito");
   const area = $("#carrito-mensaje-completo");
   if (!area) return;
   const estabaVisible = !area.hidden;
@@ -3846,7 +3915,7 @@ function mostrarMensajeCompleto(area, mensaje) {
   area.scrollIntoView({ block: "nearest" });
 }
 
-async function enviarPedidoCarrito() {
+async function enviarPedidoCarrito(soloTexto = false) {
   const lineas = lineasComprables();
   if (!lineas.length) {
     notificarCarrito(lineasPorRevisar().length
@@ -3861,17 +3930,19 @@ async function enviarPedidoCarrito() {
     return;
   }
   if (!pedirAutorizacion($("#carrito-autorizo"), "Marca la autorización de datos para abrir WhatsApp con tu pedido.")) return;
-  const mensaje = crearMensajePedido(lineas, envio);
+  const resumenVisual = enlaceResumen("carrito", lineas, soloTexto);
+  if (resumenVisual === null || !permitirEnvio("carrito")) return;
+  const mensaje = crearMensajePedido(lineas, envio, resumenVisual);
   if (enlaceWhatsApp(mensaje).length <= CONFIG.limiteEnlaceWhatsApp) {
     abrirWhatsApp(mensaje);
     // No se vacía el carrito: abrir WhatsApp no confirma una compra.
     return;
   }
-  const abierto = abrirWhatsApp(crearMensajeAlternativo(lineas, envio));
+  const abierto = abrirWhatsApp(crearMensajeAlternativo(lineas, envio, resumenVisual));
   const copiado = await copiarTexto(mensaje);
   // Mientras se copiaba pudo cambiar el pedido o los datos: el mensaje de antes ya no se
   // muestra ni se da por bueno; el respaldo ya quedó sincronizado con el pedido actual.
-  if (pedidoCarritoActual()?.mensaje !== mensaje) {
+  if (pedidoCarritoActual(soloTexto)?.mensaje !== mensaje) {
     notificarCarrito("El pedido cambió mientras preparábamos el mensaje. Revísalo y vuelve a enviarlo por WhatsApp.");
     return;
   }
@@ -3894,6 +3965,7 @@ async function abrirCarrito(origen) {
   renderizarCarrito();
   abrirDialogo(carritoDialogo(), origen);
   await refrescarCatalogo();
+  prepararResumen("carrito");
   validarCarrito();
   // Al refrescar se pudo retirar algo en silencio: ese aviso se muestra ahora.
   if (estado.avisoCarrito) {
@@ -4082,6 +4154,7 @@ async function guardarEnvio(evento) {
   }
   cerrarDialogo(ventanaEnvio());
   notificarEnvioCarrito(`Dirección elegida para este pedido.${previa}${nota}`);
+  prepararResumen("carrito");
 }
 
 function cancelarFormularioEnvio() {
@@ -4276,6 +4349,7 @@ function mostrarRevisionEnvio(aviso = "") {
   $("#envio-respaldo").value = "";
   $("#envio-aviso").textContent = aviso;
   actualizarRevisionEnvio();
+  prepararResumen("directo");
 }
 
 // Se repinta con el estado actual (talla, cantidad, disponibilidad y datos guardados).
@@ -4297,6 +4371,7 @@ function actualizarRevisionEnvio() {
   $("#envio-revision-datos").replaceChildren(...(envio ? filasDatosEnvio(envio) : []));
   const enviar = $("#envio-enviar");
   enviar.setAttribute("aria-disabled", String(!linea || !envio));
+  actualizarOpcionTexto("directo");
   // Mismo criterio que en el carrito: el respaldo visible sigue al par y a los datos actuales
   // (precio, referencia, disponibilidad); si ya no hay pedido largo posible, se retira.
   const respaldo = $("#envio-respaldo");
@@ -4315,16 +4390,17 @@ function actualizarRevisionEnvio() {
 }
 
 // El par de la ficha tal como se pediría AHORA, o null si no se puede pedir.
-function pedidoDirectoActual() {
+function pedidoDirectoActual(soloTexto = false) {
   const linea = lineaDirecta();
   const envio = datosEnvioValidos();
   if (!linea || !envio) return null;
-  const mensaje = crearMensajePedido([linea], envio);
+  const resumenVisual = soloTexto ? "" : resumenPedidos.estado(seleccionResumen([linea]))?.url;
+  const mensaje = crearMensajePedido([linea], envio, resumenVisual);
   return { linea, envio, mensaje, largo: enlaceWhatsApp(mensaje).length > CONFIG.limiteEnlaceWhatsApp };
 }
 
 // Pedido de UN par: solo esa línea y su cantidad; no toca el carrito.
-async function enviarPedidoDirecto() {
+async function enviarPedidoDirecto(soloTexto = false) {
   const linea = lineaDirecta();
   const envio = datosEnvioValidos();
   const aviso = $("#envio-aviso");
@@ -4336,16 +4412,18 @@ async function enviarPedidoDirecto() {
   }
   if (!linea) { aviso.textContent = "Esta talla ya no se puede pedir. Vuelve a la ficha y elige otra."; actualizarRevisionEnvio(); return; }
   if (!autorizacionVisita) { aviso.textContent = "Marca la autorización de datos para abrir WhatsApp con tu pedido."; $("#envio-autorizo-revision")?.focus(); return; }
-  const mensaje = crearMensajePedido([linea], envio);
+  const resumenVisual = enlaceResumen("directo", [linea], soloTexto);
+  if (resumenVisual === null || !permitirEnvio("directo")) return;
+  const mensaje = crearMensajePedido([linea], envio, resumenVisual);
   if (enlaceWhatsApp(mensaje).length <= CONFIG.limiteEnlaceWhatsApp) {
     if (abrirWhatsApp(mensaje)) aviso.textContent = "Abrimos WhatsApp con tu pedido. Tu carrito no cambió.";
     return;
   }
-  const abierto = abrirWhatsApp(crearMensajeAlternativo([linea], envio));
+  const abierto = abrirWhatsApp(crearMensajeAlternativo([linea], envio, resumenVisual));
   const copiado = await copiarTexto(mensaje);
   // Si mientras se copiaba cambió el par, los datos o se cerró la revisión, no se muestra
   // ni se da por copiado el mensaje de antes.
-  if (pedidoDirectoActual()?.mensaje !== mensaje || !ventanaEnvio()?.open || contextoEnvio !== "directo" || $("#envio-revision").hidden) {
+  if (pedidoDirectoActual(soloTexto)?.mensaje !== mensaje || !ventanaEnvio()?.open || contextoEnvio !== "directo" || $("#envio-revision").hidden) {
     aviso.textContent = "El pedido cambió mientras preparábamos el mensaje. Revísalo y vuelve a enviarlo por WhatsApp.";
     return;
   }
@@ -4375,6 +4453,7 @@ function iniciarEnvio() {
     const con = (selector) => objetivo.closest(selector);
     if (con("[data-envio-editar]")) { mostrarGestorEnvio(); enfocarGestor(); return; }
     if (con("#envio-enviar")) { enviarPedidoDirecto(); return; }
+    if (con("#envio-enviar-sin-fotos")) { enviarPedidoDirecto(true); return; }
     if (con("#envio-usar")) { usarDireccionElegida(); return; }
     if (con("[data-envio-cancelar]")) { cancelarFormularioEnvio(); return; }
     if (con("[data-envio-nueva]")) {
@@ -4439,13 +4518,14 @@ function iniciarCarrito() {
   });
 
   $("#carrito-enviar")?.addEventListener("click", () => enviarPedidoCarrito());
+  $("#carrito-enviar-sin-fotos")?.addEventListener("click", () => enviarPedidoCarrito(true));
   $("#carrito-datos")?.addEventListener("click", (evento) => abrirEnvio("carrito", evento.currentTarget));
   $("#carrito-envio-ver")?.addEventListener("click", (evento) => fijarDetalleEnvio(evento.currentTarget.getAttribute("aria-expanded") !== "true"));
   $("#carrito-copiar-completo")?.addEventListener("click", async () => {
     const lineas = lineasComprables();
     const envio = datosEnvioValidos();
     if (!lineas.length || !envio) { ocultarRespaldoCarrito(); return; }
-    const mensaje = crearMensajePedido(lineas, envio);
+    const { mensaje } = pedidoCarritoActual();
     const copiado = await copiarTexto(mensaje);
     if (pedidoCarritoActual()?.mensaje !== mensaje) {
       notificarCarrito("El pedido cambió mientras lo copiábamos. Revísalo y vuelve a copiar el mensaje completo.");

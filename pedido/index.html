@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="es-CO">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <meta name="referrer" content="no-referrer">
+  <title>Fotos del pedido · Gama &amp; Talla</title>
+  <link rel="icon" href="../favicon.svg">
+  <link rel="stylesheet" href="pedido.css">
+  <script src="../config.js" defer></script>
+  <script src="../assets/js/resumen-pedido.js" defer></script>
+  <script src="pedido.js" defer></script>
+</head>
+<body>
+  <header class="cabecera"><a href="../">Gama &amp; Talla</a></header>
+  <main>
+    <h1>Fotos del pedido</h1>
+    <p class="entrada">Selección para revisar con el proveedor.</p>
+    <p id="estado" role="status" aria-live="polite">Cargando selección…</p>
+    <button type="button" id="reintentar" hidden>Volver a cargar</button>
+    <div id="acciones" class="acciones" hidden>
+      <button type="button" id="descargar">Descargar imagen del pedido</button>
+      <p id="estado-descarga" role="status" aria-live="polite"></p>
+      <div id="descargas" class="descargas"></div>
+    </div>
+    <ol id="fichas" class="fichas"></ol>
+  </main>
+</body>
+</html>
